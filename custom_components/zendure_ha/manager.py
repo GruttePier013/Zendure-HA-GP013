@@ -41,6 +41,8 @@ from .const import (
     CONF_P1_HOMEWIZARD,
     CONF_P1_RECORD,
     CONF_P1_RECORD_DETAIL,
+    CONF_ROOM_TEMP,
+    CONF_WEAR_LOG,
     CONF_P1_TOKEN,
     CONF_P1METER,
     CONF_PEAK_LIMIT,
@@ -65,6 +67,7 @@ from .device import DeviceSettings, ZendureDevice, ZendureLegacy, ZendureZenSdk
 from .p1direct import HomeWizardP1, homewizard_entry
 from . import events, solar
 from .p1record import P1Recorder
+from .wear import WearLogger
 from .discovery import SEARCH_INTERVAL, ZendureDiscovery, search_subnet
 from .dispatch import DEFAULT_ROLE_MARGIN, ROLE_GUARD, P1Tracker, RoleSelector, Volatility, in_hours, parse_hours, peak_setpoint
 from .entity import EntityDevice, quiet
@@ -119,6 +122,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
     discharge_release_since: datetime | None = None
     p1direct: HomeWizardP1 | None = None  # HomeWizard P1 meter read directly (optional)
     p1record: P1Recorder | None = None  # recording of P1 every second until midnight (optional)
+    wear: WearLogger | None = None  # 1.7.3: device wear log (default on)
     cycle_errors: int = 0  # control cycles that failed or did not finish
     last_cycle_error: str | None = None
     last_cycle_stuck: str | None = None  # where the last cycle that did not finish was waiting
@@ -696,6 +700,19 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         elif self.p1record is not None:
             recorder, self.p1record = self.p1record, None
             self.hass.async_create_task(recorder.stop())
+
+    def _update_wear(self, enabled: bool, room_sensor: str) -> None:
+        """Start or stop the device wear log (1.7.3, on by default, also on a new installation)."""
+        if getattr(self, "hass", None) is None:
+            return
+        if enabled and self.wear is None:
+            self.wear = WearLogger(self.hass, lambda: list(self.devices), room_sensor, self.integration_version)
+            self.hass.async_create_task(self.wear.async_start())
+        elif enabled and self.wear is not None:
+            self.wear.set_room_sensor(room_sensor)
+        elif not enabled and self.wear is not None:
+            wear, self.wear = self.wear, None
+            self.hass.async_create_task(wear.async_stop())
 
     def _record_meta(self) -> dict[str, Any] | None:
         """Versions, devices and settings for the meta file of a recording (no serial numbers, tokens or passwords).
@@ -1284,6 +1301,9 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         if self.p1record is not None:
             await self.p1record.stop()
             self.p1record = None
+        if self.wear is not None:
+            await self.wear.async_stop()
+            self.wear = None
         events.reset()
         if self.discovery is not None:
             await self.discovery.async_stop()
@@ -1316,6 +1336,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         except ValueError:
             self.ready_hours = []
         self._update_p1_record(str(data.get(CONF_P1_RECORD) or ""), bool(data.get(CONF_P1_RECORD_DETAIL, True)))
+        self._update_wear(bool(data.get(CONF_WEAR_LOG, True)), str(data.get(CONF_ROOM_TEMP) or ""))
         if self.p1record is not None and getattr(self, "hass", None) is not None:
             self.hass.async_create_task(self.p1record.update_meta())
         if getattr(self, "hass", None) is not None:

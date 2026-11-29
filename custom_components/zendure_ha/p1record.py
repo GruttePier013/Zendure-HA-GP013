@@ -3,9 +3,12 @@
 Switched on in *Configure → Logging, simulation and test data*. Every P1 value (every second when the
 HomeWizard P1 meter is read directly, otherwise every update of the P1 sensor) is written to
 
-    <config>/zendure_ha/p1_<YYYY-MM-DD>.csv          one line per P1 value
-    <config>/zendure_ha/p1_<YYYY-MM-DD>.meta.json    versions, devices (d1, d2, ...) and settings
-    <config>/zendure_ha/events_<YYYY-MM-DD>.csv      what the control did and why (events.py)
+    <config>/zendure_ha/p1_logging/p1_<YYYY-MM-DD>.csv          one line per P1 value
+    <config>/zendure_ha/p1_logging/p1_<YYYY-MM-DD>.meta.json    versions, devices (d1, d2, ...) and settings
+    <config>/zendure_ha/p1_logging/events_<YYYY-MM-DD>.csv      what the control did and why (events.py)
+
+1.7.3: in the sub folder p1_logging (before directly in zendure_ha; moved once by migrate_folder). The folder is
+created when it does not exist, also on a new installation.
 
 The first five columns are the same as in 1.5.5 (``time;unix;p1_w;battery_w;source``). With *control
 state* switched on (default) the state of the manager and of every device follows (MANAGER_COLUMNS,
@@ -36,6 +39,7 @@ from . import events
 _LOGGER = logging.getLogger(__name__)
 
 FOLDER = "zendure_ha"
+SUBFOLDER = "p1_logging"  # 1.7.3
 BASE_COLUMNS = ["time", "unix", "p1_w", "battery_w", "source"]
 HEADER = ";".join(BASE_COLUMNS) + "\n"  # the 1.5.5 format
 MANAGER_COLUMNS = [
@@ -65,7 +69,7 @@ MAX_FOLDER_BYTES = 200 * 1024 * 1024
 
 def record_path(hass: HomeAssistant, day: date) -> Path:
     """The file of one day: <config>/zendure_ha/p1_<YYYY-MM-DD>.csv."""
-    return Path(hass.config.path(FOLDER, f"p1_{day.isoformat()}.csv"))
+    return Path(hass.config.path(FOLDER, SUBFOLDER, f"p1_{day.isoformat()}.csv"))
 
 
 def header(devices: int, detail: bool) -> str:
@@ -132,6 +136,27 @@ def tidy_folder(folder: Path, today: date, max_bytes: int = MAX_FOLDER_BYTES) ->
         file.unlink()
 
 
+MIGRATE_PATTERNS = ("p1_*.csv", "p1_*.csv.gz", "p1_*.meta.json", "events_*.csv", "events_*.csv.gz")
+
+
+def migrate_folder(base: Path) -> int:
+    """Move the recordings of before 1.7.3 from <config>/zendure_ha to <config>/zendure_ha/p1_logging (once).
+
+    Creates the sub folder (also on a new installation). A file that already exists in the sub folder is kept
+    and the old one is left where it is. Returns the number of moved files.
+    """
+    target = base / SUBFOLDER
+    target.mkdir(parents=True, exist_ok=True)
+    moved = 0
+    for pattern in MIGRATE_PATTERNS:
+        for file in base.glob(pattern):
+            if not file.is_file() or (target / file.name).exists():
+                continue
+            shutil.move(str(file), str(target / file.name))
+            moved += 1
+    return moved
+
+
 class _Batch:
     """Lines collected in memory and appended to a file in batches."""
 
@@ -182,7 +207,7 @@ class P1Recorder:
         self.devices = devices
         self._meta = meta
         self._data = _Batch(hass, record_path(hass, self.day), header(devices, detail))
-        self._events = _Batch(hass, Path(hass.config.path(FOLDER, f"events_{self.day.isoformat()}.csv")), EVENTS_HEADER)
+        self._events = _Batch(hass, Path(hass.config.path(FOLDER, SUBFOLDER, f"events_{self.day.isoformat()}.csv")), EVENTS_HEADER)
         self._midnight_unsub: Callable[[], None] | None = None
 
     @property
@@ -195,7 +220,7 @@ class P1Recorder:
 
     @property
     def meta_path(self) -> Path:
-        return Path(self._hass.config.path(FOLDER, f"p1_{self.day.isoformat()}.meta.json"))
+        return Path(self._hass.config.path(FOLDER, SUBFOLDER, f"p1_{self.day.isoformat()}.meta.json"))
 
     def start(self) -> None:
         midnight = dt_util.start_of_local_day() + timedelta(days=1)
