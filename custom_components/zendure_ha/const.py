@@ -98,6 +98,9 @@ class SmartMode:
     SETTLE_W = 200  # W: a device whose report differs this much from its command is still on its way (1.7.1)
     SETTLE_MAX = 5.0  # s after its last command a device counts as on its way at most (report lag + ramp)
     SETTLE_TOL = 50  # W: a cycle may move the total command against the current P1 by at most this while one is on its way
+    FLIP_CONFIRM = 0.8  # s: a change of direction (charge <-> discharge) needs a second P1 value at least this much later (1.7.2)
+    FLIP_CONFIRM_MAX = 3.0  # s: after this a first request to change direction is forgotten
+    FLIP_MIN_W = 100  # W: only a direction that is measured with at least this much waits for confirmation
     FOREIGN_TOLERANCE = 25  # W: a reported limit that differs more from what was sent is a write of someone else
     FOREIGN_GRACE = 5.0  # s after our own command in which a different report is not counted (report lag)
     FOREIGN_COUNT = 5  # foreign writes ...

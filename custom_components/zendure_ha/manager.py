@@ -1436,6 +1436,8 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         setpoint = self._settle_guard(p1, setpoint)
         self.last_setpoint = setpoint
         self.dispatchSetpoint.update_value(setpoint)
+        if self._flip_guard(p1, setpoint, time):
+            return  # one P1 value asks for the other direction: the commands stay until a second value confirms it
         self._check_crossflow(time)
 
         # Update power distribution.
@@ -1514,6 +1516,38 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
             return setpoint
         events.emit("settle_hold", "", p1=p1, setpoint=setpoint, commanded=commanded, devices=",".join(on_way))
         return commanded
+
+    def _flip_guard(self, p1: int, setpoint: int, time: datetime) -> bool:
+        """True when a change of direction (charge <-> discharge) must wait for a second P1 value (1.7.2).
+
+        28 November 10:00-14:00: ten times one P1 value of 400-1069 W import while charging (the next second back
+        at ~0 W). Each time the charger was stopped and a discharger started; 9-12 s later the charger started
+        again: about 30 s off target, 3.9 Wh export and a device start each. Now the first value that asks for the
+        other direction leaves all commands as they are (the cycle is skipped), and a cycle FLIP_CONFIRM s later
+        decides with the newest P1 value. Only while the devices really deliver the current direction (measured,
+        FLIP_MIN_W): a turn back while the new direction is still starting is not held.
+        """
+        if self.operation not in (ManagerMode.MATCHING, ManagerMode.MATCHING_CHARGE, ManagerMode.MATCHING_DISCHARGE, ManagerMode.STORE_SOLAR):
+            return False
+        charging = sum(d.homeInput.asInt for d in self.charge)
+        discharging = sum(d.homeOutput.asInt for d in self.discharge)
+        start = SmartMode.POWER_START
+        want = 1 if charging >= SmartMode.FLIP_MIN_W and not discharging and setpoint >= start else 0
+        if not want and discharging >= SmartMode.FLIP_MIN_W and not charging and setpoint <= -start:
+            want = -1
+        first = self.__dict__.get("_flip_first")
+        if not want:
+            self._flip_first = None
+            return False
+        if first is not None and first[0] == want and (waited := (time - first[1]).total_seconds()) <= SmartMode.FLIP_CONFIRM_MAX:
+            if waited >= SmartMode.FLIP_CONFIRM:
+                self._flip_first = None
+                return False  # confirmed by a later P1 value
+            return True
+        self._flip_first = (want, time)
+        self.jump_ref = 0  # a jump that goes on is seen again with the next P1 value
+        events.emit("flip_confirm", "", p1=p1, setpoint=setpoint, direction="discharge" if want > 0 else "charge")
+        return True
 
     # ----------------------------------------------------------------------------------------
     # changing clouds
@@ -1610,7 +1644,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         more device starts and not less import, because the control reacted to every intermediate value. The
         fast adjustment of running devices (fast_track) follows every P1 update instead, without starts.
         """
-        return any(d.slew.pending for d in self.devices)
+        return any(d.slew.pending for d in self.devices) or self.__dict__.get("_flip_first") is not None or self.__dict__.get("charge_waiting", False)
 
     async def fast_track(self, p1: int, _time: datetime | None = None) -> None:
         """Follow every P1 update with the devices that already run in the right direction (option 4).
@@ -2068,6 +2102,9 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                     self.charge_time = self.charge_last = short
             if self.charge_time > time:
                 setpoint = 0
+        # 1.7.2: while the charge delay holds, a cycle every RAMP_INTERVAL: at its end the charging starts at once, not
+        # with the next P1 change (28 November: 14 times 3-7 s more export after the delay, with TIME_ZERO 6 s)
+        self.charge_waiting = bool(hysteresis and self.charge_time != datetime.max and self.charge_time > time)
         self.operationstate.update_value(ManagerState.CHARGE.value if setpoint < 0 else ManagerState.IDLE.value)
 
         # distribute charging devices
@@ -2141,6 +2178,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         self.operationstate.update_value(ManagerState.DISCHARGE.value if setpoint > 0 and self.discharge else ManagerState.IDLE.value)
 
         # reset hysteria time
+        self.charge_waiting = False
         if self.charge_time != datetime.max:
             self.charge_time = datetime.max
             self.pwr_low = 0
