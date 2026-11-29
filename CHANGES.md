@@ -6,6 +6,20 @@ Zendure HA-GP013 started from [Zendure-HA](https://github.com/Zendure/Zendure-HA
 
 Effects in brackets come from the simulation (`scripts/compare_smart_mode.py`, three SolarFlow 2400 AC+ with measured ramp, latency and losses), not from measurements in a house.
 
+## [1.7.2] - 2026-11-29
+
+From the recordings of 27 November 17:58-24:00 and 28 November 07:34-24:00 (1.7.1).
+
+### Fixed
+- **One P1 value changed the direction.** While charging, ten times on 28 November (10:00-14:00) one P1 value of 400-1069 W import came in, and the next second P1 was back at about 0 W. Each time the charger was stopped and a discharger started; 9-12 s later the charger started again: about 30 s off target, 3.9 Wh export and a device start each (39 Wh that day). The discharger that was still starting then often delivered into the export until the watchdog forced a cycle (10:53:19: 255 W into 680 W export).
+  - Now the first P1 value that asks for the other direction (charge ↔ discharge) leaves all commands as they are, and a cycle `FLIP_CONFIRM` (0.8 s) later decides with the newest value (event `flip_confirm`). Only while the current direction is measured with at least `FLIP_MIN_W` (100 W); a first value older than `FLIP_CONFIRM_MAX` (3 s) is forgotten.
+  - In the recordings 41 values asked for the other direction on 28 November: 19 were gone a second later, 22 were real (the second of waiting costs about 3.8 Wh in all). On 22 November 3 and 3.
+- **The end of the charge delay waited for the next P1 change.** With a stable P1 the next cycle came only after `time_zero` (now 6 s) or from the watchdog: 14 times on 28 November 3-7 s more export after the delay (19 Wh). Now a cycle follows every `RAMP_INTERVAL` (1 s) while the delay holds.
+
+Replay (`SLEEP_AFTER=5 READY_HOURS=17-19 CALIB=1 TIMEZERO=6 TIMEFAST=2 SM_P1_STDDEV_MIN=25`): 28 November |P1| 670 → 662 Wh, export 443 → 432 Wh; 27 November unchanged (no change of direction in the evening). The simulation does not show single P1 values as sharply as the meter, so the saving of the spikes is mostly missing there.
+
+A stop of idle devices that still have a command in the ended direction was tried as well: all 8 such cases on 28 November followed a spike, and in the replay it gave 11 Wh more; it is not used.
+
 ## [1.7.1] - 2026-11-26
 
 From the log of 26 November 13:23-13:41 (smart mode, changing clouds on, 10 warnings of the stale control watchdog) and the recordings of 22 and 23 November.
