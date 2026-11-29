@@ -686,7 +686,7 @@
     "step": {
       "init": {
         "title": "Zendure HA-GP013 – Einstellungen",
-        "description": "P1-Sensor: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nLeistungsregelung (normal / schnell): {control}\nRichtungswechsel (Wartezeit, Mindestlaufzeit): {slew}\nMehrere Wechselrichter: {lifetime}\nSolarprognose: {solar}\nFeste Geräteadressen: {addresses}\nMQTT-Protokollierung: {logging}, Simulation: {simulation}\n\nWähle die Einstellungen, die du ändern möchtest.",
+        "description": "P1-Sensor: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nLeistungsregelung (normal / schnell): {control}\nRichtungswechsel (Wartezeit, Mindestlaufzeit): {slew}\nMehrere Wechselrichter: {lifetime}\nSolarprognose: {solar}\nFeste Geräteadressen: {addresses}\nMQTT-Protokollierung: {logging}, Simulation: {simulation}\nVerschleißprotokoll: {wear}\n\nWähle die Einstellungen, die du ändern möchtest.",
         "menu_options": {
           "connection": "Konto / Token",
           "mqtt": "MQTT & WLAN",
@@ -779,12 +779,14 @@
       },
       "diagnostics": {
         "title": "Protokollierung, Simulation und Testdaten",
-        "description": "Debug-Optionen. Die P1-Aufzeichnung schreibt jeden P1-Wert (jede Sekunde bei einem direkt gelesenen HomeWizard P1-Zähler) mit der Batterieleistung nach <config>/zendure_ha/p1_<Datum>.csv, als Testdaten für die Simulation. Mit dem Reglerzustand zeigt jede Zeile auch, was der Manager und jedes Gerät taten, und events_<Datum>.csv enthält Richtungswechsel, Befehle, Moduswechsel und Warnungen. Sie schaltet sich um Mitternacht selbst aus; ältere Tage werden komprimiert.",
+        "description": "Debug-Optionen. Die P1-Aufzeichnung schreibt jeden P1-Wert (jede Sekunde bei einem direkt gelesenen HomeWizard P1-Zähler) mit der Batterieleistung nach <config>/zendure_ha/p1_logging/p1_<Datum>.csv, als Testdaten für die Simulation. Mit dem Reglerzustand zeigt jede Zeile auch, was der Manager und jedes Gerät taten, und p1_logging/events_<Datum>.csv enthält Richtungswechsel, Befehle, Moduswechsel und Warnungen. Sie schaltet sich um Mitternacht selbst aus; ältere Tage werden komprimiert. Das Verschleißprotokoll (standardmäßig an) schreibt einmal am Tag, was die Lebensdauer der Wechselrichter und Akkupacks erklärt (Energie, Relaisschaltungen, Flash-Schreibvorgänge, Zyklen, Entladetiefe, SoC und Temperatur, Zellspreizung, Kapazitätsmessungen), nach <config>/zendure_ha/device_wear_data/; die Tage davor werden einmalig aus den P1-Aufzeichnungen gefüllt.",
         "data": {
           "mqttlog": "MQTT-Kommunikation protokollieren",
           "simulation": "Simulationsmodus",
           "p1_record": "P1 jede Sekunde bis Mitternacht aufzeichnen (Testdaten)",
-          "p1_record_detail": "Auch den Reglerzustand aufzeichnen (Modus, Sollwert, Zyklen, Rollen und jedes Gerät; etwa 2,5-mal größer)"
+          "p1_record_detail": "Auch den Reglerzustand aufzeichnen (Modus, Sollwert, Zyklen, Rollen und jedes Gerät; etwa 2,5-mal größer)",
+          "wear_log": "Verschleißprotokoll (Lebensdauer- und Alterungsdaten, einmal am Tag geschrieben)",
+          "room_temp_sensor": "Temperatursensor des Raums der Akkus (optional)"
         }
       },
       "p1_token": {

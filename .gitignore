@@ -27,3 +27,6 @@ config/*
 # Home Assistant configuration
 custom_components/*
 !custom_components/zendure_ha
+
+# written by the integration while the tests run (1.7.3)
+tests/testing_config/zendure_ha/

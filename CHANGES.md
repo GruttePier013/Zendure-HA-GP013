@@ -6,6 +6,22 @@ Zendure HA-GP013 started from [Zendure-HA](https://github.com/Zendure/Zendure-HA
 
 Effects in brackets come from the simulation (`scripts/compare_smart_mode.py`, three SolarFlow 2400 AC+ with measured ramp, latency and losses), not from measurements in a house.
 
+## [1.7.3] - 2026-11-29
+
+### Added
+- **Device wear log** (*Configure → Logging, simulation and test data → Device wear log*, on by default, also on a new installation): what explains the lifetime and the degradation of the inverters and battery packs, written to `<config>/zendure_ha/device_wear_data/` (the folder is created by the integration):
+  - `inverter_daily_<year>.csv`, one line per inverter per day: energy AC in / out and battery in / out; starts from 0 W split by their measured start time (`reconnects` > 4 s: the inverter connected to the grid again, most likely its relay; `resumes` faster) with the median start time; AC mode switches (direct ones apart); writes to the flash; sleeps; commands; hours idle awake / asleep and per power band; inverter temperature (min / mean / max, minutes above 45 and 55 °C); room temperature; faults; offline.
+  - `pack_daily_<year>.csv`, one line per battery pack per day: Ah and Wh in / out, equivalent full cycles, depth of discharge per band (rainflow counting of the SoC, the open half cycles carried to the next day), hours per SoC band and at full / minimum SoC, temperature (hours above 35 and 45 °C), Ah charged below 10 and 5 °C, maximum current, minutes above 0.5C, cell spread (max − min cell voltage) at rest at high and at low SoC and the maximum, the SoH it reports, minutes heating.
+  - `wear_events_<year>.csv`: reconnects and resumes (with their start time), AC mode switches, flash writes (which property), sleep / wake, faults, BMS cap, heating on / off, low temperature, offline / online, firmware changes, setting changes, and capacity tests: a continuous charge or discharge over at least 40 % SoC gives the real kWh per 100 %.
+  - `wear_meta.json`: serial numbers, models, nominal capacity, first seen, firmware per unit, settings history, what was backfilled.
+  - Room temperature: an optional sensor in the same settings step (*Temperature sensor of the room of the batteries*).
+  - Sampled every second from the values the integration receives anyway (no extra requests). The totals of the day are kept in memory and in `.storage/zendure_ha.wear` (every hour and at shutdown, so restarts lose nothing); the CSV files are written once a day just after midnight, the events every 5 minutes. A day that was not finished because Home Assistant was not running at midnight is written at the next start.
+  - On the first start the days from 1 November 2026 are filled once from the P1 recordings (energy, starts, AC switches, sleeps, commands, power bands, SoC bands, cycles per inverter; `backfilled=1`, the pack values such as temperature and cell voltage are not in those recordings).
+- Event `flash_write` (with the property) for every write that reaches the flash of a device.
+
+### Changed
+- **P1 recordings in a sub folder**: `<config>/zendure_ha/p1_logging/` (p1, meta and events files). Existing recordings are moved there once at the first start of 1.7.3; the folder is created also on a new installation.
+
 ## [1.7.2] - 2026-11-29
 
 From the recordings of 27 November 17:58-24:00 and 28 November 07:34-24:00 (1.7.1).

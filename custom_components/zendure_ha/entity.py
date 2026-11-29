@@ -149,6 +149,11 @@ class EntityZendure(Entity):
         return self._platform_state != EntityPlatformState.NOT_ADDED
 
 
+# 1.7.3: receives every raw property value (device or battery pack, key, value) before it is converted, e.g. for
+# the wear log. One callable; None when nothing listens.
+raw_hook: Callable[[Any, str, Any], None] | None = None
+
+
 class EntityDevice:
     createEntity: dict[str, Any] = {
         "power": ("W", "power"),
@@ -379,6 +384,11 @@ class EntityDevice:
         return
 
     def entityUpdate(self, key: Any, value: Any) -> bool:  # noqa: PLR0915
+        if raw_hook is not None:
+            try:
+                raw_hook(self, key, value)
+            except Exception:  # noqa: BLE001 - logging must never break an update
+                pass
         from .binary_sensor import ZendureBinarySensor
         from .select import ZendureSelect
         from .sensor import ZendureCalcSensor, ZendureSensor

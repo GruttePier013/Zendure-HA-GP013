@@ -686,7 +686,7 @@
     "step": {
       "init": {
         "title": "Paramètres Zendure HA-GP013",
-        "description": "Capteur P1 : {p1meter}\nJeton : {token}\nMQTT : {mqtt}\nRégulation de puissance (normale / rapide) : {control}\nChangement de sens (délai, durée minimale) : {slew}\nPlusieurs onduleurs : {lifetime}\nPrévision solaire : {solar}\nAdresses fixes des appareils : {addresses}\nJournal MQTT : {logging}, simulation : {simulation}\n\nChoisissez les paramètres à modifier.",
+        "description": "Capteur P1 : {p1meter}\nJeton : {token}\nMQTT : {mqtt}\nRégulation de puissance (normale / rapide) : {control}\nChangement de sens (délai, durée minimale) : {slew}\nPlusieurs onduleurs : {lifetime}\nPrévision solaire : {solar}\nAdresses fixes des appareils : {addresses}\nJournal MQTT : {logging}, simulation : {simulation}\nJournal d'usure : {wear}\n\nChoisissez les paramètres à modifier.",
         "menu_options": {
           "connection": "Compte / jeton",
           "mqtt": "MQTT et Wi-Fi",
@@ -779,12 +779,14 @@
       },
       "diagnostics": {
         "title": "Journalisation, simulation et données de test",
-        "description": "Options de débogage. L'enregistrement P1 écrit chaque valeur P1 (chaque seconde avec un compteur P1 HomeWizard lu directement) avec la puissance des batteries dans <config>/zendure_ha/p1_<date>.csv, comme données de test pour la simulation. Avec l'état de la régulation, chaque ligne montre aussi ce qu'ont fait le gestionnaire et chaque appareil, et events_<date>.csv liste les changements de sens, commandes, changements de mode et avertissements. Il s'arrête de lui-même à minuit ; les jours précédents sont compressés.",
+        "description": "Options de débogage. L'enregistrement P1 écrit chaque valeur P1 (chaque seconde avec un compteur P1 HomeWizard lu directement) avec la puissance des batteries dans <config>/zendure_ha/p1_logging/p1_<date>.csv, comme données de test pour la simulation. Avec l'état de la régulation, chaque ligne montre aussi ce qu'ont fait le gestionnaire et chaque appareil, et p1_logging/events_<date>.csv liste les changements de sens, commandes, changements de mode et avertissements. Il s'arrête de lui-même à minuit ; les jours précédents sont compressés. Le journal d'usure (activé par défaut) écrit une fois par jour ce qui explique la durée de vie des onduleurs et des batteries (énergie, commutations du relais, écritures en flash, cycles, profondeur de décharge, SoC et température, écart des cellules, mesures de capacité) dans <config>/zendure_ha/device_wear_data/ ; les jours précédents sont remplis une fois à partir des enregistrements P1.",
         "data": {
           "mqttlog": "Journaliser la communication MQTT",
           "simulation": "Mode simulation",
           "p1_record": "Enregistrer P1 chaque seconde jusqu'à minuit (données de test)",
-          "p1_record_detail": "Enregistrer aussi l'état de la régulation (mode, consigne, cycles, rôles et chaque appareil ; environ 2,5 fois plus grand)"
+          "p1_record_detail": "Enregistrer aussi l'état de la régulation (mode, consigne, cycles, rôles et chaque appareil ; environ 2,5 fois plus grand)",
+          "wear_log": "Journal d'usure (données de durée de vie et de dégradation, écrites une fois par jour)",
+          "room_temp_sensor": "Capteur de température de la pièce des batteries (facultatif)"
         }
       },
       "p1_token": {
