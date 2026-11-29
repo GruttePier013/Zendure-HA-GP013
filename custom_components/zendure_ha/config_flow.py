@@ -37,6 +37,8 @@ from .const import (
     CONF_P1_HOMEWIZARD,
     CONF_P1_RECORD,
     CONF_P1_RECORD_DETAIL,
+    CONF_ROOM_TEMP,
+    CONF_WEAR_LOG,
     CONF_P1_TOKEN,
     CONF_P1METER,
     CONF_PEAK_LIMIT,
@@ -288,6 +290,7 @@ class ZendureOptionsFlowHandler(OptionsFlow):
             "addresses": str(len(data.get(CONF_DEVICE_IPS) or {})),
             "logging": onoff(data.get(CONF_MQTTLOG, False)),
             "simulation": onoff(data.get(CONF_SIM, False)) + self._record_summary(),
+            "wear": onoff(data.get(CONF_WEAR_LOG, True)) + (f" ({data.get(CONF_ROOM_TEMP)})" if data.get(CONF_ROOM_TEMP) else ""),
         }
 
     # ----------------------------------------------------------------------------------------
@@ -623,6 +626,7 @@ class ZendureOptionsFlowHandler(OptionsFlow):
         if user_input is not None:
             # the recording runs on the stored date only and switches itself off at midnight
             user_input[CONF_P1_RECORD] = today if user_input.get(CONF_P1_RECORD) else ""
+            user_input.setdefault(CONF_ROOM_TEMP, "")  # an emptied entity field is left out of the form data
             self._store(user_input)
             return await self.async_step_init()
 
@@ -632,6 +636,8 @@ class ZendureOptionsFlowHandler(OptionsFlow):
                 vol.Required(CONF_SIM): bool,
                 vol.Optional(CONF_P1_RECORD, default=False): bool,
                 vol.Optional(CONF_P1_RECORD_DETAIL, default=True): bool,
+                vol.Optional(CONF_WEAR_LOG, default=True): bool,
+                vol.Optional(CONF_ROOM_TEMP): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
             }
         )
         current = {
@@ -639,7 +645,10 @@ class ZendureOptionsFlowHandler(OptionsFlow):
             CONF_SIM: self._setting(CONF_SIM, False),
             CONF_P1_RECORD: self._setting(CONF_P1_RECORD, "") == today,
             CONF_P1_RECORD_DETAIL: self._setting(CONF_P1_RECORD_DETAIL, True),
+            CONF_WEAR_LOG: self._setting(CONF_WEAR_LOG, True),
         }
+        if room := self._setting(CONF_ROOM_TEMP, ""):
+            current[CONF_ROOM_TEMP] = room
         return self.async_show_form(step_id="diagnostics", data_schema=self.add_suggested_values_to_schema(schema, current))
 
 

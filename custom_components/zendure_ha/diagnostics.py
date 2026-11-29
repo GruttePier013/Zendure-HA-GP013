@@ -84,6 +84,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Zendure
             if (p1 := getattr(manager, "p1direct", None)) is not None
             else "sensor"
         ),
+        "wear_log": wear.status() if (wear := getattr(manager, "wear", None)) is not None else None,  # 1.7.3
         "p1_stale": getattr(manager, "p1_stale", False),
         "sleep_after_min": round(getattr(manager, "sleep_after", 0) / 60, 1),
         "asleep": [d.name for d in manager.devices if getattr(d, "asleep", False)],

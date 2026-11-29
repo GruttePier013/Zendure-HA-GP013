@@ -58,7 +58,7 @@ async def test_recording_with_control_state_and_events_in_batches(hass, tmp_path
     values = lines[1].split(";")
     assert len(values) == len(lines[0].split(";"))
     assert values[2:5] == ["-20", "-300", "homewizard"] and values[5] == "smart" and values[-4] == "charging"
-    event_lines = (tmp_path / "zendure_ha" / f"events_{dt_util.now().date().isoformat()}.csv").read_text().splitlines()
+    event_lines = (tmp_path / "zendure_ha" / "p1_logging" / f"events_{dt_util.now().date().isoformat()}.csv").read_text().splitlines()
     assert event_lines[0] == "time;unix;type;device;detail"
     assert event_lines[1].split(";")[2:] == ["dir_start", "L1", "from=discharge to=charge reason=p1"]
     await recorder.stop()

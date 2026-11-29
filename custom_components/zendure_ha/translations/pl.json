@@ -686,7 +686,7 @@
     "step": {
       "init": {
         "title": "Ustawienia Zendure HA-GP013",
-        "description": "Czujnik P1: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nRegulacja mocy (normalna / szybka): {control}\nZmiana kierunku (opóźnienie, minimalny czas pracy): {slew}\nWiele falowników: {lifetime}\nPrognoza słoneczna: {solar}\nStałe adresy urządzeń: {addresses}\nLogowanie MQTT: {logging}, symulacja: {simulation}\n\nWybierz ustawienia, które chcesz zmienić.",
+        "description": "Czujnik P1: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nRegulacja mocy (normalna / szybka): {control}\nZmiana kierunku (opóźnienie, minimalny czas pracy): {slew}\nWiele falowników: {lifetime}\nPrognoza słoneczna: {solar}\nStałe adresy urządzeń: {addresses}\nLogowanie MQTT: {logging}, symulacja: {simulation}\nDziennik zużycia: {wear}\n\nWybierz ustawienia, które chcesz zmienić.",
         "menu_options": {
           "connection": "Konto / token",
           "mqtt": "MQTT i Wi-Fi",
@@ -779,12 +779,14 @@
       },
       "diagnostics": {
         "title": "Logowanie, symulacja i dane testowe",
-        "description": "Opcje debugowania. Nagrywanie P1 zapisuje każdą wartość P1 (co sekundę przy bezpośrednio odczytywanym liczniku P1 HomeWizard) wraz z mocą baterii do <config>/zendure_ha/p1_<data>.csv jako dane testowe dla symulacji. Ze stanem regulacji każdy wiersz pokazuje też, co zrobił menedżer i każde urządzenie, a events_<data>.csv zawiera zmiany kierunku, polecenia, zmiany trybu i ostrzeżenia. Wyłącza się samo o północy; starsze dni są kompresowane.",
+        "description": "Opcje debugowania. Nagrywanie P1 zapisuje każdą wartość P1 (co sekundę przy bezpośrednio odczytywanym liczniku P1 HomeWizard) wraz z mocą baterii do <config>/zendure_ha/p1_logging/p1_<data>.csv jako dane testowe dla symulacji. Ze stanem regulacji każdy wiersz pokazuje też, co zrobił menedżer i każde urządzenie, a p1_logging/events_<data>.csv zawiera zmiany kierunku, polecenia, zmiany trybu i ostrzeżenia. Wyłącza się samo o północy; starsze dni są kompresowane. Dziennik zużycia (domyślnie włączony) raz dziennie zapisuje to, co wyjaśnia żywotność falowników i akumulatorów (energia, przełączenia przekaźnika, zapisy do pamięci flash, cykle, głębokość rozładowania, SoC i temperatura, rozrzut ogniw, pomiary pojemności) w <config>/zendure_ha/device_wear_data/; wcześniejsze dni są jednorazowo uzupełniane z nagrań P1.",
         "data": {
           "mqttlog": "Loguj komunikację MQTT",
           "simulation": "Tryb symulacji",
           "p1_record": "Nagrywaj P1 co sekundę do północy (dane testowe)",
-          "p1_record_detail": "Nagrywaj też stan regulacji (tryb, nastawa, cykle, role i każde urządzenie; około 2,5 raza większy)"
+          "p1_record_detail": "Nagrywaj też stan regulacji (tryb, nastawa, cykle, role i każde urządzenie; około 2,5 raza większy)",
+          "wear_log": "Dziennik zużycia (dane o żywotności i degradacji, zapisywane raz dziennie)",
+          "room_temp_sensor": "Czujnik temperatury pomieszczenia akumulatorów (opcjonalnie)"
         }
       },
       "p1_token": {

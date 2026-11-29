@@ -26,7 +26,7 @@ async def test_recorder_writes_a_file_per_day_and_stops_at_midnight(hass, tmp_pa
     await recorder.flush()
 
     path = record_path(hass, dt_util.now().date())
-    assert path == tmp_path / "zendure_ha" / f"p1_{dt_util.now().date().isoformat()}.csv"
+    assert path == tmp_path / "zendure_ha" / "p1_logging" / f"p1_{dt_util.now().date().isoformat()}.csv"
     lines = path.read_text().splitlines()
     assert lines[0] + "\n" == HEADER
     assert lines[1].endswith(";-650;0;homewizard")

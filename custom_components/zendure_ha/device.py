@@ -412,6 +412,7 @@ class ZendureDevice(EntityDevice):
             self._reported.pop(name, None)  # unknown until the device reports it
             if not self._is_ram_property(name):
                 self._count_flash_write()
+                events.emit("flash_write", self.name, key=name)
         else:
             _LOGGER.warning("Property %s %s => %s could not be sent: no connection to the device", self.name, name, value)
 
@@ -1484,6 +1485,7 @@ class ZendureZenSdk(ZendureDevice):
             self._flash_safe = True
             self._flash_last = monotonic()
             self._count_flash_write()
+            events.emit("flash_write", self.name, key="safe_state")
             _LOGGER.debug("Safe 0 W state stored in the flash of %s", self.name)
 
     def _confirm_stop(self) -> None:

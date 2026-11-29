@@ -44,6 +44,7 @@ TYPES = (
     "dir_direct",  # a change of direction straight through 0 W, only the AC mode is switched (1.7.0)
     "settle_hold",  # a correction against the current P1 waits until a device reports its new power (1.7.1)
     "flip_confirm",  # a change of direction waits for a second P1 value (1.7.2)
+    "flash_write",  # a setting was written to the flash of a device (key=the property, or safe_state) (1.7.3)
 )
 
 DIR_SLOW = 15.0  # s: a change of direction that takes longer is logged as a warning
@@ -53,11 +54,23 @@ counters: Counter[str] = Counter()
 last: dict[str, Any] = {}  # the last event: time, type, device, detail
 _writer: Callable[[str, str, str], None] | None = None  # (type, device, detail), set while recording
 _context: Callable[[], dict[str, Any]] | None = None  # state of the manager, added to some events
+_listeners: list[Callable[[str, str, dict[str, Any]], None]] = []  # (type, device, detail dict), e.g. the wear log (1.7.3)
 
 
 def set_writer(writer: Callable[[str, str, str], None] | None) -> None:
     global _writer
     _writer = writer
+
+
+def add_listener(listener: Callable[[str, str, dict[str, Any]], None]) -> None:
+    """Also give every event to listener (type, device, detail as dict); with or without a recording (1.7.3)."""
+    if listener not in _listeners:
+        _listeners.append(listener)
+
+
+def remove_listener(listener: Callable[[str, str, dict[str, Any]], None]) -> None:
+    if listener in _listeners:
+        _listeners.remove(listener)
 
 
 def set_context(context: Callable[[], dict[str, Any]] | None) -> None:
@@ -89,6 +102,11 @@ def emit(event: str, device: str = "", **detail: Any) -> None:
             _writer(event, device, text)
         except Exception:  # noqa: BLE001
             pass
+    for listener in list(_listeners):
+        try:
+            listener(event, device, detail)
+        except Exception:  # noqa: BLE001 - an event must never break the control
+            pass
 
 
 def reset() -> None:
@@ -97,3 +115,4 @@ def reset() -> None:
     last.clear()
     set_writer(None)
     set_context(None)
+    _listeners.clear()
