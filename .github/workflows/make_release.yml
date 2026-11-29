@@ -1,0 +1,71 @@
+# Make a release with one click (Actions -> Make release -> Run workflow).
+# The version comes from custom_components/zendure_ha/manifest.json, the release text from that version's
+# section in CHANGES.md. The tag is set on the commit the workflow runs on (master by default).
+# Assets: zendure_ha.zip (for HACS, zip_release) and zendure_ha.zip.sha256.
+
+name: Make release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Make release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout the repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 🔢 Version from the manifest
+        id: version
+        run: |
+          version=$(jq -r '.version' custom_components/zendure_ha/manifest.json)
+          if [ -z "$version" ] || [ "$version" = "null" ]; then
+            echo "::error::No version in custom_components/zendure_ha/manifest.json"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists: raise the version in manifest.json first"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: 📝 Release text from CHANGES.md
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { found = 1; print; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGES.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::No section '## [$version]' in CHANGES.md"
+            exit 1
+          fi
+          printf '\n### Upgrade\nUpdate via HACS and restart. Existing settings stay.\n' >> notes.md
+
+      - name: 📦 Zip and checksum
+        run: |
+          (cd custom_components/zendure_ha && zip -qr -X "$GITHUB_WORKSPACE/zendure_ha.zip" ./ -x '*__pycache__*')
+          sha256sum zendure_ha.zip > zendure_ha.zip.sha256
+          cat zendure_ha.zip.sha256
+
+      - name: 🚀 Create the tag and the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          extra=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then extra="--prerelease"; fi
+          gh release create "v$version" zendure_ha.zip zendure_ha.zip.sha256 \
+            --target "$GITHUB_SHA" --title "$version" --notes-file notes.md $extra
