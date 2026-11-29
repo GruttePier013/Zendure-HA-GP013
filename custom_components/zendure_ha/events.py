@@ -43,6 +43,7 @@ TYPES = (
     "bms_limit_end",  # the cap ended: the BMS gives more again, or the device stopped (1.6.9)
     "dir_direct",  # a change of direction straight through 0 W, only the AC mode is switched (1.7.0)
     "settle_hold",  # a correction against the current P1 waits until a device reports its new power (1.7.1)
+    "flip_confirm",  # a change of direction waits for a second P1 value (1.7.2)
 )
 
 DIR_SLOW = 15.0  # s: a change of direction that takes longer is logged as a warning
