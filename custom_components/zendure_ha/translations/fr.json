@@ -740,13 +740,15 @@
           "time_fast": "Intervalle de mise à jour rapide (s)",
           "p1_stddev_min": "Variation P1 minimale (W)",
           "power_start": "Puissance minimale pour démarrer un appareil (W)",
+          "charge_start": "Surplus minimal pour démarrer la charge (W)",
           "power_tolerance": "Tolérance de puissance de l'appareil (W)",
           "manual_interval": "Intervalle de mise à jour en mode manuel (s)",
           "peak_limit": "Limite d'écrêtage des pics (W, 0 = désactivé)",
           "jump_w": "Détection de pics : saut P1 qui lance un cycle immédiatement (W, 0 = désactivé)"
         },
         "data_description": {
-          "jump_w": "Si l'import ou l'export a augmenté de cette valeur depuis le dernier cycle de régulation (une bouilloire ou une plaque qui s'allume, ou s'éteint pendant la décharge des batteries), le cycle suivant démarre immédiatement au lieu d'attendre l'intervalle rapide. Une charge qui monte progressivement est détectée dès que cette valeur s'ajoute. La réaction des batteries ne compte jamais comme un saut."
+          "jump_w": "Si l'import ou l'export a augmenté de cette valeur depuis le dernier cycle de régulation (une bouilloire ou une plaque qui s'allume, ou s'éteint pendant la décharge des batteries), le cycle suivant démarre immédiatement au lieu d'attendre l'intervalle rapide. Une charge qui monte progressivement est détectée dès que cette valeur s'ajoute. La réaction des batteries ne compte jamais comme un saut.",
+          "charge_start": "Tant qu'aucune batterie ne charge, la charge ne démarre qu'à partir de cette injection. Une batterie qui charge déjà continue à prendre un surplus plus petit. Chaque démarrage coûte une commutation du relais et 9-13 s, et charger à 50-100 W est peu efficace. 0 = démarrer à la puissance minimale d'un appareil."
         }
       },
       "slew": {

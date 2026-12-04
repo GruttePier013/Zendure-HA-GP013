@@ -740,13 +740,15 @@
           "time_fast": "Schnelles Aktualisierungsintervall (s)",
           "p1_stddev_min": "Minimale P1-Änderung (W)",
           "power_start": "Mindestleistung zum Starten eines Geräts (W)",
+          "charge_start": "Mindestüberschuss zum Starten des Ladens (W)",
           "power_tolerance": "Leistungstoleranz des Geräts (W)",
           "manual_interval": "Aktualisierungsintervall im manuellen Modus (s)",
           "peak_limit": "Spitzenkappung (W, 0 = aus)",
           "jump_w": "Spitzenerkennung: P1-Sprung, der sofort einen Zyklus startet (W, 0 = aus)"
         },
         "data_description": {
-          "jump_w": "Wenn Bezug oder Einspeisung seit dem letzten Regelzyklus um so viel gewachsen sind (ein Wasserkocher oder Kochfeld schaltet ein, oder aus, während die Batterien entladen), startet der nächste Zyklus sofort statt nach dem schnellen Intervall. Eine Last, die sich aufbaut, wird erkannt, sobald so viel hinzukommt. Die Reaktion der Batterien zählt nie als Sprung."
+          "jump_w": "Wenn Bezug oder Einspeisung seit dem letzten Regelzyklus um so viel gewachsen sind (ein Wasserkocher oder Kochfeld schaltet ein, oder aus, während die Batterien entladen), startet der nächste Zyklus sofort statt nach dem schnellen Intervall. Eine Last, die sich aufbaut, wird erkannt, sobald so viel hinzukommt. Die Reaktion der Batterien zählt nie als Sprung.",
+          "charge_start": "Solange keine Batterie lädt, startet das Laden erst bei so viel Einspeisung. Eine Batterie, die bereits lädt, nimmt auch einen kleineren Überschuss auf. Jeder Start kostet einen Relaisschaltvorgang und 9-13 s, und Laden mit 50-100 W ist ineffizient. 0 = Start bei der Mindestleistung eines Geräts."
         }
       },
       "slew": {

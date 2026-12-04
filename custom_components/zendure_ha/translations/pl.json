@@ -740,13 +740,15 @@
           "time_fast": "Szybki interwał aktualizacji (s)",
           "p1_stddev_min": "Minimalna zmiana P1 (W)",
           "power_start": "Minimalna moc do uruchomienia urządzenia (W)",
+          "charge_start": "Minimalna nadwyżka do rozpoczęcia ładowania (W)",
           "power_tolerance": "Tolerancja mocy urządzenia (W)",
           "manual_interval": "Interwał aktualizacji w trybie ręcznym (s)",
           "peak_limit": "Limit redukcji szczytów (W, 0 = wyłączony)",
           "jump_w": "Wykrywanie szczytów: skok P1, który od razu uruchamia cykl (W, 0 = wył.)"
         },
         "data_description": {
-          "jump_w": "Jeśli pobór lub oddawanie wzrosły o tyle od ostatniego cyklu regulacji (czajnik lub płyta, która się włącza, albo wyłącza podczas rozładowywania baterii), następny cykl rusza od razu zamiast po szybkim interwale. Obciążenie narastające stopniowo jest wykrywane, gdy tylko przybędzie tyle mocy. Reakcja baterii nigdy nie liczy się jako skok."
+          "jump_w": "Jeśli pobór lub oddawanie wzrosły o tyle od ostatniego cyklu regulacji (czajnik lub płyta, która się włącza, albo wyłącza podczas rozładowywania baterii), następny cykl rusza od razu zamiast po szybkim interwale. Obciążenie narastające stopniowo jest wykrywane, gdy tylko przybędzie tyle mocy. Reakcja baterii nigdy nie liczy się jako skok.",
+          "charge_start": "Dopóki żadna bateria nie ładuje, ładowanie zaczyna się dopiero przy takim oddawaniu do sieci. Bateria, która już ładuje, przyjmuje też mniejszą nadwyżkę. Każde uruchomienie to przełączenie przekaźnika i 9-13 s, a ładowanie mocą 50-100 W jest mało wydajne. 0 = start przy minimalnej mocy urządzenia."
         }
       },
       "slew": {

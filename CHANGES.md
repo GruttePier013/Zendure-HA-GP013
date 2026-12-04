@@ -6,6 +6,35 @@ Zendure HA-GP013 started from [Zendure-HA](https://github.com/Zendure/Zendure-HA
 
 Effects in brackets come from the simulation (`scripts/compare_smart_mode.py`, three SolarFlow 2400 AC+ with measured ramp, latency and losses), not from measurements in a house.
 
+## [1.7.4] - 2026-12-04
+
+From the wear log of 29 November - 4 December and the recordings of 28 November, 2 December (from 16:09) and 3 December (from 21:39), 1.7.3.
+
+### Fixed
+- **A battery charged from the grid after sunset.** 2 December 16:09-16:52, six times: a load switched off, the discharger (L2) overshot and 250-740 W was exported for 1-3 s; the settle guard (1.7.1) then held the "commanded total" of all devices, which included a stale -406 W of L3 (98 %, standby, for 43 minutes). With L2 at about +350 W that total was negative, so the hold turned the house demand of +372 W into a charge request; `flip_confirm` confirmed it 2 s later and L1 (95 %, the charge role) was woken with -406 W. By the time it had connected (11 s) L2 was at 0 W and L1 charged from the grid (+700 W import), then everything turned back. Each time a wake, a relay start, two AC switches and a restart of L2.
+  - The settle guard now takes the command of a device that is still on its way and the *measured* power of the others, and a hold never turns the direction the measured setpoint asks for (25 of 143 holds on 2 December did).
+  - A standby device that delivers nothing loses a command of any size after `RESIDUAL_STALE` (60 s); before only commands below `POWER_START`.
+  - Discharge → charge waits `FLIP_CONFIRM_CHARGE` (5 s, was 0.8 s): the export of an overshooting discharger lasts 4-6 s (report lag and ramp). During the wait the dischargers ramp down to 0 W (no battery energy to the grid), no charger is started; when the export was their own overshoot the next cycle sees import and they resume. Charge → discharge stays at 0.8 s.
+  - When no more sun is expected today (solar forecast, `sun_low`), the charge delay is at least `SUN_LOW_CHARGE_DELAY` (60 s) and a big export does not shorten it.
+  - A device that is almost full (`NEAR_FULL_ROOM`, 5 % below socSet) is started for charging only after the others, also when it has the charge role.
+- **A charger switched to output and back each time the discharger started.** Chargers were stopped with a discharge command of 0 W, which set their AC mode to output; the next charge set it back to input. 60 of the 154 AC switches of L2 were undone within 30 s. A charger now stops with a charge command of 0 W and stays in input mode (it can then also resume in about 2 s instead of a relay start of 9-13 s).
+- **A sleeping device was woken by the preparation of its role.** The command that put it in the AC mode of its role set smartMode 1 (awake, ~30 W) without a wake event and switched its AC mode for nothing (26 of 262 AC switches); the next sleep looked like a second one (34 double sleep events). A sleeping device is no longer prepared; a command that wakes it is logged as `wake`, also at 0 W.
+
+### Added
+- **Minimum surplus to start charging** (*Configure → Power control*, default 150 W, 0 = as before): while no battery charges, charging only starts at this much export; a battery that already charges keeps taking a smaller surplus. 30 November - 2 December around noon at low SoC and little sun: 55-88 % of all relay starts and AC switches of the day were between 10 and 15 h, charging starts for 51-95 W, each with a start of 9-13 s and a charge efficiency of about 91 % (94-95 % at high power).
+- **Spike hold**: the first P1 value of a jump in import of at least *Peak detection* (`jump_w`, 400 W) waits for the next value (only with P1 values at least every 2.5 s, only in the smart modes, never twice in a row). 3 December 21:54:44 and 22:53:24: one value of +812 / +638 W, the next second +195 / +44 W; the control sent 1213 / 1177 W, the inverter reached ~1100 W 4-6 s later and exported 666 / 377 W. A real load is followed one second later. Events `p1_spike_hold` and `p1_spike_end` (`result=gone` or `load`).
+
+### Changed
+- **Small steps at most every 5 s.** A running device gets a change of less than `SMALL_STEP_W` (100 W) in the same direction at most `SMALL_STEP_INTERVAL` (5 s) after its last command; starts, stops, changes of direction, the step to the hold power of the minimum run time and every larger change go at once. With a fluctuating load 288-339 commands an hour were sent, 20-23 % of them below 60 W within 5 s of the previous one; the inverter follows 2-3 s late, so they chased a value that was gone (the tracking error was 10-13 W median anyway).
+- **P1 recording columns sorted by name** (`d1`, `d2`, ... and the meta file): the order of the devices came from the Zendure cloud and changed between two restarts (2 December: d1 was L1, after 20:59 L3).
+
+### Wear log (fixed)
+- **Totals and events were lost at every restart.** Home Assistant does not unload the integration when it stops, so the totals since the last hourly save and the events of the last minutes were lost (days of 22.5-22.9 h; a flash write that is in the events file was missing in the wear log). The wear log and the P1 recording now write at the stop of Home Assistant.
+- **Battery energy was the AC energy.** The SolarFlow reports the same values for its battery as for AC (`kwh_bat_in` = `kwh_ac_in` to the Wh). `kwh_bat_in` / `kwh_bat_out` are now the sum of the packs (current x voltage), so the conversion losses show (2 December: charging 93.8-94.7 %, discharging 91.9-95.0 %).
+- **Faults that were a full or empty battery.** All 13 `faultLevel` events came within 7 s of `socLimit` 1 / 2 (full / empty). Such a fault level is now the event `soc_limit` (`limit=full` / `empty`) and is not counted in `faults`.
+- **Heating**: the SolarFlow reports `heatState` for the inverter, not per pack; that value now counts for its packs (`heat_min` was always empty).
+- Backfill: the last known capacity of a device from the meta file (a version written while the devices were loading had kWh 0: `kwh_nominal` 0 on 4 November).
+
 ## [1.7.3] - 2026-11-29
 
 ### Added

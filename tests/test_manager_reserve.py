@@ -71,7 +71,8 @@ async def test_ready_device_takes_over_a_peak_at_once() -> None:
     await manager.power_discharge(2200)  # kettle and coffee machine
 
     assert ready.discharge_calls == [2200]
-    assert all(d.discharge_calls == [0] for d in charging)
+    # 1.7.4: a charger stops in input mode (charge 0 W), not with an output command
+    assert all(d.charge_calls == [0] and d.discharge_calls == [] for d in charging)
 
 
 def _idle(level: int, ready: bool = False):  # noqa: ANN202
@@ -174,7 +175,7 @@ async def test_charger_ramps_down_in_parallel_with_the_ready_device() -> None:
 
     async def slow_stop(power: int) -> int:
         await started.wait()  # e.g. a slow ESP32
-        charging[0].discharge_calls.append(power)
+        charging[0].charge_calls.append(power)
         return power
 
     async def start(power: int, **_kwargs: bool) -> int:
@@ -182,11 +183,11 @@ async def test_charger_ramps_down_in_parallel_with_the_ready_device() -> None:
         started.set()
         return power
 
-    charging[0].power_discharge = slow_stop
+    charging[0].power_charge = slow_stop  # 1.7.4: the charger stops in input mode
     ready.power_discharge = start
     await asyncio.wait_for(manager.power_discharge(700), timeout=2)
     assert ready.discharge_calls == [700]
-    assert charging[0].discharge_calls == [0]
+    assert charging[0].charge_calls[-1] == 0
 
 
 async def test_a_failing_device_does_not_block_the_others() -> None:

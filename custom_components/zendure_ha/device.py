@@ -38,7 +38,7 @@ from .entity import POWER_DEADBAND, EntityDevice, EntityZendure, quiet
 from .number import ZendureNumber
 from .select import ZendureRestoreSelect, ZendureSelect
 from .sensor import ZendureRestoreSensor, ZendureSensor
-from .slew import ZERO_BAND, SlewLimiter
+from .slew import HOLD_POWER, ZERO_BAND, SlewLimiter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -960,6 +960,8 @@ class ZendureDevice(EntityDevice):
 
     async def _apply_charge(self, power: int) -> int:
         """power is here a negative value, but homeInput and homeOutput are always positive"""
+        if self._small_step_hold(power):
+            return -self.homeInput.asInt
         self.commandPower.update_value(power)
         if abs(power + self.homeInput.asInt - self.homeOutput.asInt) <= SmartMode.POWER_TOLERANCE or self._bms_hold(power):
             _LOGGER.debug("Power charge %s => no action [power %s]", self.name, power)
@@ -989,6 +991,8 @@ class ZendureDevice(EntityDevice):
         return await self._apply_discharge(power)
 
     async def _apply_discharge(self, power: int) -> int:
+        if self._small_step_hold(power):
+            return self.homeOutput.asInt
         self.commandPower.update_value(power)
         if abs(power - self.homeOutput.asInt + self.homeInput.asInt) <= SmartMode.POWER_TOLERANCE or self._bms_hold(power):
             _LOGGER.debug("Power discharge %s => no action [power %s]", self.name, power)
@@ -1000,6 +1004,25 @@ class ZendureDevice(EntityDevice):
         self._off_sent = False
         self._command_event(power)
         return await self.discharge(power)
+
+    def _small_step_hold(self, power: int) -> bool:
+        """A small change of a running device waits until SMALL_STEP_INTERVAL s after its last command (1.7.4).
+
+        Only a change in the same direction of less than SMALL_STEP_W; a start, a stop, a change of direction, a step
+        to the hold power of the minimum run time and every larger change go at once. While it waits the device keeps
+        its last command, also in the limiter (otherwise the fast adjustment would count the change as on its way).
+        3 December 22:31-22:43: the P1 noise of an appliance (+/-50-100 W every few s) gave commands every 1-7 s; the
+        inverter follows 2-3 s late, so most of them chased a value that was already gone.
+        """
+        last = self._last_sent
+        if last is None or power * last <= 0 or abs(power) <= HOLD_POWER or abs(power - last) >= SmartMode.SMALL_STEP_W:
+            return False
+        if monotonic() - getattr(self, "command_time", float("-inf")) >= SmartMode.SMALL_STEP_INTERVAL:
+            return False
+        self.slew.current = last
+        self.slew.pending = False
+        _LOGGER.debug("Power %s => %s W waits (small step from %s W)", self.name, power, last)
+        return True
 
     # ------------------------------------------------------------------------------------------
     # events (events.py): commands, changes of direction, abrupt stops, online / offline
@@ -1461,7 +1484,8 @@ class ZendureZenSdk(ZendureDevice):
         After a reboot the device then starts at 0 W instead of at the last (high) setpoint.
         """
         persist = persist and self.persist_safe_state and self.pwr_offgrid == 0 and self._flash_safe is not True
-        if self.asleep and (output or input_):
+        if self.asleep and not persist:
+            # 1.7.4: also a command at 0 W wakes it (smartMode 1); without this event the next sleep looked like a second one
             events.emit("wake", self.name, output=output, input=input_)
         self.asleep = persist and not output and not input_  # the stored safe state is smartMode 0: asleep as well
         current = getattr(self, "ac_mode_sent", None) or self.acMode.value
@@ -1530,6 +1554,7 @@ class ZendureZenSdk(ZendureDevice):
         if not self.asleep:
             return False
         events.emit("wake", self.name, reason="ready_hours")
+        self.asleep = False  # the event is written: the command below does not report a second wake
         await self._power_command(getattr(self, "ac_mode_sent", None) or 2, 0, 0)
         return True
 
