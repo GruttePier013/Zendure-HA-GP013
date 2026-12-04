@@ -107,7 +107,9 @@ async def test_handle_p1_runs_the_cycle_inside_the_fast_window(monkeypatch) -> N
     await m._handle_p1(100)
     assert ran == []  # a small change: only the fast adjustment
     await m._handle_p1(1800)
-    assert ran == [(1800, True)]
+    assert ran == []  # 1.7.4: the first value of a jump in import waits for the next one (spike hold)
+    await m._handle_p1(1790)
+    assert ran == [(1790, True)]  # still there: a real load, the cycle runs at once
 
 
 # ---------------------------------------------------------------------------------------------

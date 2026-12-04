@@ -219,6 +219,7 @@ async def test_raw_changes_become_events_and_the_day_is_written(hass, tmp_path) 
     logger._raw_value(d, "masterSoftVersion", "1.1")  # an update
     logger._raw_value(d, "faultLevel", 0)
     logger._raw_value(d, "faultLevel", 2)
+    logger._resolve_faults(force=True)  # 1.7.4: no socLimit 1 / 2 followed: a real fault
     logger._event("flash_write", "L1", {"key": "minSoc"})
     logger._event("sleep", "L1", {"soc": 40})
     logger._event("cmd_sent", "L1", {"power": 100})

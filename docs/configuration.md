@@ -9,7 +9,7 @@ All settings are under *Settings → Devices & services → Zendure HA-GP013 →
 | Account / token | Zendure app token |
 | MQTT & Wi-Fi | Cloud or local MQTT broker |
 | P1 meter | P1 sensor and, optionally, the HomeWizard P1 meter that is read every second |
-| Power control | Control cycle, start power, tolerance, manual interval, peak limit, peak detection |
+| Power control | Control cycle, start power, charge start, tolerance, manual interval, peak limit, peak detection |
 | Direction change | Delay before a change of direction, minimum run time |
 | Multiple inverters | Spread threshold, role switch margin, safe state in flash, sleep when idle, ready hours of the discharger |
 | Solar forecast | Sensor with the solar forecast of today (optional) |

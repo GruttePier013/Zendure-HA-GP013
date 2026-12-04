@@ -211,10 +211,11 @@ flowchart LR
 | ⚡ Fast update interval | 2.2 s | The next cycle after a clear P1 change | Shorter gives more commands, hardly less import |
 | 📈 Minimum P1 change | 15 W | Smaller P1 changes are not a "clear change" | |
 | ▶️ Minimum power to start a device | 50 W | A stopped inverter starts only for at least this much | |
+| 🔋 Minimum surplus to start charging | 150 W | While no battery charges, charging starts only at this much export; a battery that charges keeps taking less | Each start costs a relay switch and 9–13 s; 0 = start at the minimum power |
 | 🎚️ Device power tolerance | **15 W** | A new command only when it differs more than this from the measured power | The inverters follow within about ±5 W; with 5 W the control chases that noise (16 November: 29 % of the commands were steps below 15 W) |
 | ✋ Update interval in manual mode | 15 s | How often *Manual power* is checked | No need to make it long: an unchanged share sends nothing |
 | 🏔️ Peak shaving limit | 0 W (off) | The batteries only discharge above this import | |
-| 🚀 Peak detection | 400 W | A P1 jump this big (a kettle on, or off while discharging) starts a cycle at once | 0 = off |
+| 🚀 Peak detection | 400 W | A P1 jump this big (a kettle on, or off while discharging) starts a cycle at once; a jump in import waits for the next P1 value first, so a spike of one second is ignored | 0 = off |
 
 </details>
 

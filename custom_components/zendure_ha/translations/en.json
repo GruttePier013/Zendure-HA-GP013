@@ -740,13 +740,15 @@
           "time_fast": "Fast update interval (s)",
           "p1_stddev_min": "Minimum P1 change (W)",
           "power_start": "Minimum power to start a device (W)",
+          "charge_start": "Minimum surplus to start charging (W)",
           "power_tolerance": "Device power tolerance (W)",
           "manual_interval": "Update interval in manual mode (s)",
           "peak_limit": "Peak shaving limit (W, 0 = off)",
           "jump_w": "Peak detection: P1 jump that starts a cycle at once (W, 0 = off)"
         },
         "data_description": {
-          "jump_w": "When the import or export grew by this much since the last control cycle (a kettle or hob switching on, or off while the batteries discharge), the next cycle starts at once instead of after the fast interval. A load that builds up is detected as soon as this much is added. The response of the batteries never counts as a jump."
+          "jump_w": "When the import or export grew by this much since the last control cycle (a kettle or hob switching on, or off while the batteries discharge), the next cycle starts at once instead of after the fast interval. A load that builds up is detected as soon as this much is added. The response of the batteries never counts as a jump.",
+          "charge_start": "While no battery charges, charging only starts at this much export. A battery that already charges keeps taking a smaller surplus. Each start costs a relay switch and 9-13 s, and charging at 50-100 W is inefficient. 0 = start at the minimum power of a device."
         }
       },
       "slew": {

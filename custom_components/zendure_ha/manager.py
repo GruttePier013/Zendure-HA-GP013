@@ -30,6 +30,7 @@ from .api import Api, mqtt_password
 from .binary_sensor import ZendureBinarySensor
 from .const import (
     CONF_AUTO_MQTT_USER,
+    CONF_CHARGE_START,
     CONF_DEVICE_IPS,
     CONF_FLASH_SAFE,
     CONF_READY_HOURS,
@@ -736,7 +737,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
             "p1_source": self.p1_source if self.p1direct is not None else "sensor",
             "devices": [
                 {"column": f"d{i}", "name": d.name, "model": getattr(d, "model", ""), "charge_limit": d.charge_limit, "discharge_limit": d.discharge_limit, "kwh": d.kWh}
-                for i, d in enumerate(self.devices, 1)
+                for i, d in enumerate(self._record_devices(), 1)
             ],
             "fuse_groups": [{"name": fg.name, "devices": [d.name for d in fg.devices]} for fg in getattr(self, "fuseGroups", [])],
             "settings": settings,
@@ -785,6 +786,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
 
     async def _handle_p1(self, p1: int, source: str = "sensor", age_ms: int | None = None) -> None:
         """Process one P1 value (W, positive = import), from the sensor or read directly from the meter."""
+        previous, previous_time = getattr(self, "p1_last", None), getattr(self, "p1_time", None)
         self.p1_last = p1
         self.p1_values += 1
         now = monotonic()
@@ -811,6 +813,9 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         if ZendureManager.simulation:
             self.writeSimulation(time, p1)
 
+        if self._spike_hold(p1, previous, None if previous_time is None else now - previous_time):
+            return  # the first value of a jump in import: the next value decides (a spike of one value is ignored)
+
         # Follow the P1 meter closely when matching; a fixed manual power or an off manager does not need that
         run, isFast = self.p1tracker.evaluate(p1, time, self.zero_fast, self.zero_next, SmartMode.P1_STDDEV_FACTOR, SmartMode.P1_STDDEV_MIN)
         if self.operation in (ManagerMode.MANUAL, ManagerMode.OFF):
@@ -823,9 +828,42 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         else:
             await self.fast_track(p1, time)
 
+    def _spike_hold(self, p1: int, previous: int | None, gap: float | None) -> bool:
+        """True for the first P1 value of a jump in import of at least JUMP_W: it is not acted on (1.7.4).
+
+        3 December 21:54:44 and 22:53:24: one P1 value of +812 / +638 W, the next second back to +195 / +44 W. The
+        control sent 1213 / 1177 W at once; the inverter reached ~1100 W 4-6 s later, when the load was long gone,
+        and exported 666 / 377 W. A load of one or two seconds cannot be followed by an inverter that needs seconds
+        to ramp. Now the first value of such a jump waits for the next one (one second with a HomeWizard): a real
+        load (a kettle) is still there and is followed one second later, a spike is gone. Only with P1 values at
+        least every SPIKE_MAX_GAP s (with a slow sensor the wait would be too long), only in the smart modes, and
+        never twice in a row.
+        """
+        held = self.__dict__.get("_spike_held")
+        self._spike_held = None
+        if held is not None:
+            gone = p1 - held[1] < (held[0] - held[1]) // 2
+            events.emit("p1_spike_end", "", p1=p1, spike=held[0], previous=held[1], result="gone" if gone else "load")
+            return False
+        if SmartMode.JUMP_W <= 0 or self.operation not in SMART_MODES or previous is None or gap is None or gap > SmartMode.SPIKE_MAX_GAP:
+            return False
+        if p1 - previous < SmartMode.JUMP_W or self.p1_band(p1) <= 0:
+            return False
+        self._spike_held = (p1, previous)
+        events.emit("p1_spike_hold", "", p1=p1, previous=previous)
+        return True
+
     # ------------------------------------------------------------------------------------------
     # recording columns and the stale control watchdog
     # ------------------------------------------------------------------------------------------
+    def _record_devices(self) -> list[ZendureDevice]:
+        """The devices in the order of the recording columns d1, d2, ... : sorted by name (1.7.4).
+
+        The order of the device list is the order of the Zendure cloud, which changed between two restarts on
+        2 December (d1 was L1, after 20:59 L3). Sorted by name the columns stay the same.
+        """
+        return sorted(self.devices, key=lambda d: (str(getattr(d, "name", "")), str(getattr(d, "deviceId", ""))))
+
     def record_columns(self, p1: int, battery: int) -> list[Any]:
         """The extra columns of the P1 recording (see p1record.manager_header / device_header), in that order."""
         names = {d.deviceId: d.name for d in self.devices}
@@ -851,7 +889,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
             self.p1_target,
         ]
         running = getattr(self, "zero_fast", None) == datetime.max  # the lists are rebuilt while a cycle runs
-        for d in self.devices:
+        for d in self._record_devices():
             if running and self._record_states is not None and d.deviceId in self._record_states:
                 state = self._record_states[d.deviceId]
             else:
@@ -1183,7 +1221,12 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         now = monotonic()
         for d in self.idle:
             current = d.slew.current
-            if ZERO_BAND <= abs(current) < SmartMode.POWER_START and not d.slew.pending and now - getattr(d, "command_time", now) > RESIDUAL_AGE:
+            age = now - getattr(d, "command_time", now)
+            small = ZERO_BAND <= abs(current) < SmartMode.POWER_START and age > RESIDUAL_AGE
+            # 1.7.4: also a larger command that the device does not deliver at all for RESIDUAL_STALE s (2 December:
+            # L3 at 98 % kept -406 W for 43 minutes; it falsified the commanded total of the settle guard)
+            stale = abs(current) >= SmartMode.POWER_START and age > SmartMode.RESIDUAL_STALE and _measured(d) == 0
+            if (small or stale) and not d.slew.pending:
                 _LOGGER.debug("Clear the residual command of %s (%s W)", d.name, current)
                 if current > 0:
                     await d.power_discharge(0)
@@ -1320,6 +1363,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         SmartMode.TIMEFAST = min(float(data.get(CONF_TIMEFAST, CONTROL_DEFAULTS[CONF_TIMEFAST])), timezero)
         SmartMode.P1_STDDEV_MIN = int(data.get(CONF_P1_STDDEV_MIN, CONTROL_DEFAULTS[CONF_P1_STDDEV_MIN]))
         SmartMode.POWER_START = int(data.get(CONF_POWER_START, CONTROL_DEFAULTS[CONF_POWER_START]))
+        SmartMode.CHARGE_START = max(0, int(data.get(CONF_CHARGE_START, CONTROL_DEFAULTS[CONF_CHARGE_START])))
         SmartMode.POWER_TOLERANCE = int(data.get(CONF_POWER_TOLERANCE, CONTROL_DEFAULTS[CONF_POWER_TOLERANCE]))
         self.manual_interval = float(data.get(CONF_MANUAL_INTERVAL, CONTROL_DEFAULTS[CONF_MANUAL_INTERVAL]))
         self.peak_limit = max(0, int(data.get(CONF_PEAK_LIMIT, CONTROL_DEFAULTS[CONF_PEAK_LIMIT])))
@@ -1458,6 +1502,8 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         self.last_setpoint = setpoint
         self.dispatchSetpoint.update_value(setpoint)
         if self._flip_guard(p1, setpoint, time):
+            if (first := self.__dict__.get("_flip_first")) is not None and first[0] < 0:
+                await self._drain_dischargers()  # export while discharging: no battery energy to the grid while it waits
             return  # one P1 value asks for the other direction: the commands stay until a second value confirms it
         self._check_crossflow(time)
 
@@ -1530,13 +1576,22 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         ]
         if not on_way:
             return setpoint
-        commanded = sum(d.slew.current for d in self.devices if d.state != DeviceState.OFFLINE)
+        # 1.7.4: the command of a device that is on its way, the measured power of the others. Before, the commands of
+        # all devices counted, also a stale one: on 2 December 16:09-16:52 L3 (98 %, standby) still had -406 W, so a
+        # discharger at +354 W made a "commanded total" of -52 W, the hold turned that into a charge request, and L1
+        # (95 %) was woken to charge from the grid six times after sunset.
+        commanded = sum(
+            d.slew.current if d.name in on_way else d.homeOutput.asInt - d.homeInput.asInt for d in self.devices if d.state != DeviceState.OFFLINE
+        )
         tol = SmartMode.SETTLE_TOL
         against = (p1 < -tol and setpoint > commanded + tol) or (p1 > tol and setpoint < commanded - tol)
         if not against:
             return setpoint
-        events.emit("settle_hold", "", p1=p1, setpoint=setpoint, commanded=commanded, devices=",".join(on_way))
-        return commanded
+        held = commanded
+        if setpoint >= 0 > held or setpoint <= 0 < held:
+            held = 0  # a hold keeps a total, it never turns the direction the measured setpoint asks for
+        events.emit("settle_hold", "", p1=p1, setpoint=setpoint, commanded=held, devices=",".join(on_way))
+        return held
 
     def _flip_guard(self, p1: int, setpoint: int, time: datetime) -> bool:
         """True when a change of direction (charge <-> discharge) must wait for a second P1 value (1.7.2).
@@ -1553,15 +1608,17 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         charging = sum(d.homeInput.asInt for d in self.charge)
         discharging = sum(d.homeOutput.asInt for d in self.discharge)
         start = SmartMode.POWER_START
-        want = 1 if charging >= SmartMode.FLIP_MIN_W and not discharging and setpoint >= start else 0
-        if not want and discharging >= SmartMode.FLIP_MIN_W and not charging and setpoint <= -start:
-            want = -1
         first = self.__dict__.get("_flip_first")
+        want = 1 if charging >= SmartMode.FLIP_MIN_W and not discharging and setpoint >= start else 0
+        if not want and not charging and setpoint <= -start and (discharging >= SmartMode.FLIP_MIN_W or (first is not None and first[0] < 0)):
+            want = -1  # 1.7.4: also while the dischargers ramp down during the wait (they then measure less)
         if not want:
             self._flip_first = None
             return False
-        if first is not None and first[0] == want and (waited := (time - first[1]).total_seconds()) <= SmartMode.FLIP_CONFIRM_MAX:
-            if waited >= SmartMode.FLIP_CONFIRM:
+        # 1.7.4: discharge -> charge waits FLIP_CONFIRM_CHARGE s: the export of a discharger that overshoots lasts 4-6 s
+        confirm, keep = (SmartMode.FLIP_CONFIRM_CHARGE, SmartMode.FLIP_CONFIRM_CHARGE_MAX) if want < 0 else (SmartMode.FLIP_CONFIRM, SmartMode.FLIP_CONFIRM_MAX)
+        if first is not None and first[0] == want and (waited := (time - first[1]).total_seconds()) <= keep:
+            if waited >= confirm:
                 self._flip_first = None
                 return False  # confirmed by a later P1 value
             return True
@@ -1569,6 +1626,17 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         self.jump_ref = 0  # a jump that goes on is seen again with the next P1 value
         events.emit("flip_confirm", "", p1=p1, setpoint=setpoint, direction="discharge" if want > 0 else "charge")
         return True
+
+    async def _drain_dischargers(self) -> None:
+        """While discharge -> charge waits for confirmation (1.7.4): the dischargers go to 0 W, nothing is started.
+
+        The setpoint is below -POWER_START: the house needs nothing from the batteries, so every W they still give is
+        exported. A device that only ramps down stays in output mode and can resume at once when the export was its
+        own overshoot (the next cycle then sees import and discharges again).
+        """
+        self.operationstate.update_value(ManagerState.IDLE.value)
+        stopping = [asyncio.ensure_future(d.power_discharge(0)) for d in self.discharge if d.byPass.asInt <= 0 and d.pwr_offgrid <= 0]
+        await self._finish(stopping)
 
     # ----------------------------------------------------------------------------------------
     # changing clouds
@@ -1796,7 +1864,9 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
             return
         for d in self.idle:
             prepare = getattr(d, "prepare", None)
-            if prepare is None:
+            if prepare is None or getattr(d, "asleep", False):
+                # 1.7.4: not while it sleeps: the command woke it (smartMode 1, ~30 W) without a wake event and switched its
+                # AC mode for nothing (26 of 262 AC switches from 29 November to 4 December); a start sets the mode anyway
                 continue
             if d.deviceId == self.roles.charger and d.state != DeviceState.SOCFULL:
                 # no more sun today (solar forecast): ready to discharge instead of keeping a charger ready
@@ -2111,11 +2181,16 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                 # during changing clouds, and on a day the batteries will not be full (solar forecast, 1.6.5), a
                 # short delay: a Wh of sun that is exported while waiting is lost (4 November: 66 s, 1.3 kW export)
                 delay = SmartMode.CLOUD_CHARGE_DELAY if self.cloud_mode or self.solar_fills is False else SmartMode.CHARGE_DELAY
-                self.charge_time = time + timedelta(seconds=SmartMode.CHARGE_DELAY_FIRST if (time - self.charge_last).total_seconds() > SmartMode.CHARGE_DELAY_WINDOW else delay)
+                delay = SmartMode.CHARGE_DELAY_FIRST if (time - self.charge_last).total_seconds() > SmartMode.CHARGE_DELAY_WINDOW else delay
+                if self.sun_low:
+                    # 1.7.4: no more sun today: an export is rarely solar (2 December after sunset: the overshoot of a
+                    # discharger), it must last SUN_LOW_CHARGE_DELAY s before a battery is woken to charge
+                    delay = max(delay, SmartMode.SUN_LOW_CHARGE_DELAY)
+                self.charge_time = time + timedelta(seconds=delay)
                 self.charge_last = self.charge_time
                 self.charge_wait = time
                 self.pwr_low = 0
-            if setpoint <= -SmartMode.CHARGE_DELAY_BIG_W:
+            if setpoint <= -SmartMode.CHARGE_DELAY_BIG_W and not self.sun_low:
                 # 1.6.7: a big export ends the wait early. The inverter needs 9-12 s to start from 0 W anyway (measured
                 # on 4 and 5 November); waiting longer only exports (12:30 on 5 November: 10 s wait, 2 kW, then 12 s start)
                 short = getattr(self, "charge_wait", time) + timedelta(seconds=SmartMode.CHARGE_DELAY_BIG)
@@ -2123,6 +2198,11 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                     self.charge_time = self.charge_last = short
             if self.charge_time > time:
                 setpoint = 0
+        if hysteresis and not self.charge and -SmartMode.CHARGE_START < setpoint < 0:
+            # 1.7.4: too little surplus to start charging (30 November - 2 December around noon: starts for 51-95 W, each
+            # with a relay start of 9-13 s and a charge efficiency of ~91 %). A battery that already charges keeps
+            # taking a small surplus; only the start needs CHARGE_START W.
+            setpoint = 0
         # 1.7.2: while the charge delay holds, a cycle every RAMP_INTERVAL: at its end the charging starts at once, not
         # with the next P1 change (28 November: 14 times 3-7 s more export after the delay, with TIME_ZERO 6 s)
         self.charge_waiting = bool(hysteresis and self.charge_time != datetime.max and self.charge_time > time)
@@ -2170,7 +2250,10 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         # start idle device if needed
         if dev_start < 0 and len(self.idle) > 0:
             # the device with the charge role first, then the lowest SoC
-            self.idle.sort(key=lambda d: (not self._running_other_way(d, False), d.deviceId != self.roles.charger, d.electricLevel.asInt))
+            # 1.7.4: a device that is almost full (NEAR_FULL_ROOM below socSet) only after the others
+            self.idle.sort(
+                key=lambda d: (not self._running_other_way(d, False), self._room_soc(d) <= SmartMode.NEAR_FULL_ROOM, d.deviceId != self.roles.charger, d.electricLevel.asInt)
+            )
             missing = requested - (demand - setpoint)  # the (negative) part that the running devices cannot take
             starts = []
             for d in self.idle:
@@ -2208,7 +2291,11 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         # down while the device that was kept ready ramps up, instead of one after the other.
         # SF 2400 may show more gridInputPower than offGridPower and will be recognized as charging, so set power to 10 instead of 0
         direct = self._direct_candidates(self.charge, True)
-        stopping = [asyncio.ensure_future(d.power_discharge(0 if max(0, d.pwr_offgrid) == 0 else 10)) for d in self.charge if d not in direct]
+        # 1.7.4: a charger stops in input mode (charge 0 W). power_discharge(0) switched its AC mode to output, and the next
+        # charge switched it back: two AC switches each time the discharger started (60 of 154 of L2 within 30 s)
+        stopping = [
+            asyncio.ensure_future(d.power_charge(0) if max(0, d.pwr_offgrid) == 0 else d.power_discharge(10)) for d in self.charge if d not in direct
+        ]
         try:
             await self._discharge_devices(setpoint, time or datetime.now())
             for d in direct:
@@ -2314,6 +2401,14 @@ def _has_room(d: Any, discharge: bool) -> bool:
     current = d.slew.current
     room = limit - current if discharge else current - limit
     return room >= SmartMode.POWER_START
+
+
+def _measured(d: Any) -> int | None:
+    """The measured power of a device (positive = discharge); None when it reports none."""
+    home_in, home_out = getattr(d, "homeInput", None), getattr(d, "homeOutput", None)
+    if home_in is None or home_out is None:
+        return None
+    return home_out.asInt - home_in.asInt
 
 
 def _charge_capacity(d: Any) -> int:
