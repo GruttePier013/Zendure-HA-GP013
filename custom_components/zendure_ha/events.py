@@ -45,6 +45,8 @@ TYPES = (
     "settle_hold",  # a correction against the current P1 waits until a device reports its new power (1.7.1)
     "flip_confirm",  # a change of direction waits for a second P1 value (1.7.2)
     "flash_write",  # a setting was written to the flash of a device (key=the property, or safe_state) (1.7.3)
+    "p1_spike_hold",  # the first P1 value of a jump in import waits for the next value (1.7.4)
+    "p1_spike_end",  # the next value: result=gone (a spike, ignored) or load (followed now) (1.7.4)
 )
 
 DIR_SLOW = 15.0  # s: a change of direction that takes longer is logged as a warning

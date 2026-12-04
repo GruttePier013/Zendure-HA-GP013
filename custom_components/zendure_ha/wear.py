@@ -21,6 +21,9 @@ What it measures (sampled every second, from the values the integration receives
   counting of the SoC), hours per SoC band and at full / minimum SoC, temperature, charging in the cold,
   current and C-rate, cell spread at rest at high and low SoC, the SoH it reports, heating;
 * the room temperature (an optional sensor) per day;
+* 1.7.4: battery energy in / out of an inverter is the sum of its packs (current x voltage): the inverter reports the
+  same values for its battery as for AC, so its conversion losses did not show; a ``faultLevel`` that comes with
+  ``socLimit`` 1 / 2 (the battery is full / empty) is logged as ``soc_limit``, not as a fault;
 * opportunistic capacity tests: a continuous charge or discharge over at least CAPACITY_MIN_SOC % SoC gives the
   real kWh per 100 % (event ``capacity_test``).
 
@@ -48,7 +51,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_track_point_in_time, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -83,6 +87,8 @@ CAPACITY_PAUSE = 120.0  # s without current ends a capacity test segment
 GAP_S = 30.0  # s: a longer pause between two samples is not counted (Home Assistant busy or stopped)
 SETTING_KEYS = frozenset({"minSoc", "socSet", "inverseMaxPower", "chargeMaxLimit", "gridReverse", "gridOffMode", "socLimit"})
 FAULT_KEYS = frozenset({"faultLevel", "is_error", "errorCode", "errCode"})
+FAULT_LIMIT_S = 15.0  # s: a faultLevel that comes with socLimit 1 / 2 (full / empty) within this time is no fault (1.7.4)
+SOC_LIMITS = {"1": "full", "2": "empty"}  # socLimit values
 
 INVERTER_COLUMNS = [
     "date", "unit", "sn", "hours", "kwh_ac_in", "kwh_ac_out", "kwh_bat_in", "kwh_bat_out",
@@ -340,10 +346,15 @@ def backfill_day(folder: Path, day: date) -> tuple[list[list[Any]], list[list[An
     """Inverter and pack lines (one pack line per inverter: the SoC of the inverter) of one recorded day."""
     meta_path = folder / f"p1_{day.isoformat()}.meta.json"
     devices: list[dict[str, Any]] = []
+    kwh_by_name: dict[str, float] = {}
     try:
         versions = json.loads(meta_path.read_text(encoding="utf-8")).get("versions", [])
         if versions:
             devices = versions[-1].get("devices", [])
+        for version in versions:  # 1.7.4: the last known capacity (a version written while loading had kWh 0)
+            for d in version.get("devices", []):
+                if d.get("kwh"):
+                    kwh_by_name[d.get("name")] = d["kwh"]
     except (OSError, ValueError):
         pass
     columns = {d.get("column"): d for d in devices}
@@ -436,7 +447,6 @@ def backfill_day(folder: Path, day: date) -> tuple[list[list[Any]], list[list[An
 
     room = _new_room()
     inv_rows = [inverter_row(day, name, "", acc, room, backfilled=True) for name, acc in inverters.items()]
-    kwh_by_name = {d.get("name"): d.get("kwh") for d in devices}
     pack_rows = []
     for name, acc in packs.items():
         # a recording covers part of a day: the cycles that are still open count as half cycles
@@ -558,6 +568,8 @@ class WearLogger:
         self._last_events = monotonic()
         self._unsubs: list[Callable[[], None]] = []
         self._room_next = 0.0
+        self._faults: dict[str, tuple[float, datetime, str, str, str, Any]] = {}  # sn -> pending faultLevel (1.7.4)
+        self._stop_unsub: Callable[[], None] | None = None
         self.running = False
 
     # --- life cycle ------------------------------------------------------------------------
@@ -580,6 +592,10 @@ class WearLogger:
         self._schedule_midnight()
         if self._meta.get("backfill") is None:
             self._unsubs.append(self._call_later(BACKFILL_DELAY, self._backfill))
+        # 1.7.4: Home Assistant does not unload the integration when it stops: without this the totals since the last hourly
+        # save and the events of the last minutes were lost at every restart (days of 22.5 h, flash writes missing)
+        if (bus := getattr(self.hass, "bus", None)) is not None:
+            self._stop_unsub = bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._ha_stop)
         self.running = True
         _LOGGER.info("Device wear log in %s", self.folder)
 
@@ -587,9 +603,23 @@ class WearLogger:
         handle = self.hass.loop.call_later(delay, lambda: self.hass.async_create_task(job()))
         return handle.cancel
 
+    async def _ha_stop(self, _event: Event | None = None) -> None:
+        """Home Assistant stops: store the totals and write the pending events now."""
+        self._stop_unsub = None
+        if not self.running:
+            return
+        self._resolve_faults(force=True)
+        await self._save()
+        await self._flush_events()
+        await self._write_meta()
+
     async def async_stop(self) -> None:
         if not self.running:
             return
+        if self._stop_unsub is not None:
+            self._stop_unsub()
+            self._stop_unsub = None
+        self._resolve_faults(force=True)
         self.running = False
         for unsub in self._unsubs:
             unsub()
@@ -734,8 +764,8 @@ class WearLogger:
                     self._meta_dirty = True
 
     # --- events ----------------------------------------------------------------------------
-    def _add_event(self, unit: str, sn: str, event: str, **detail: Any) -> None:
-        now = dt_util.now()
+    def _add_event(self, unit: str, sn: str, event: str, when: datetime | None = None, **detail: Any) -> None:
+        now = when or dt_util.now()
         text = events.detail_text(detail)
         self._events.append((str(now.year), csv_line([now.isoformat(timespec="seconds"), unit, sn, event, text])))
 
@@ -808,15 +838,36 @@ class WearLogger:
             self._add_event(label, unit.sn, "ac_switch", frm=before, to=value, direct=int(direct))
         elif key in FAULT_KEYS:
             if str(value) not in ("0", "", "None", "False", "false"):
-                if unit.kind == "inverter":
-                    self._inverter(unit.sn, unit.name)["faults"] += 1
-                self._add_event(label, unit.sn, "fault", key=key, value=value)
+                limit = SOC_LIMITS.get(str(raw.get("socLimit")))
+                if key == "faultLevel" and unit.kind == "inverter" and limit is not None:
+                    self._add_event(label, unit.sn, "soc_limit", limit=limit, key=key, value=value)
+                elif key == "faultLevel" and unit.kind == "inverter":
+                    # 1.7.4: wait a moment: the device reports faultLevel 1 / 2 up to ~7 s before socLimit 2 / 1 (all 13
+                    # "faults" from 30 November to 4 December were an empty or a full battery)
+                    self._faults[unit.sn] = (monotonic(), dt_util.now(), label, unit.name, key, value)
+                else:
+                    self._fault(unit, label, key, value)
         elif key == "heatState":
             self._add_event(label, unit.sn, "heat_on" if str(value) not in ("0", "False", "false") else "heat_off")
         elif key == "lowTemperature" and str(value) not in ("0", "False", "false"):
             self._add_event(label, unit.sn, "low_temp")
         elif key in SETTING_KEYS and unit.kind == "inverter":
+            if key == "socLimit" and (limit := SOC_LIMITS.get(str(value))) is not None and (pending := self._faults.pop(unit.sn, None)) is not None:
+                self._add_event(pending[2], unit.sn, "soc_limit", when=pending[1], limit=limit, key=pending[4], value=pending[5])
             self._add_event(label, unit.sn, "setting", key=key, old=before, new=value)
+
+    def _fault(self, unit: _Unit, label: str, key: str, value: Any, when: datetime | None = None) -> None:
+        if unit.kind == "inverter":
+            self._inverter(unit.sn, unit.name)["faults"] += 1
+        self._add_event(label, unit.sn, "fault", when=when, key=key, value=value)
+
+    def _resolve_faults(self, now: float | None = None, force: bool = False) -> None:
+        """A pending faultLevel without socLimit 1 / 2 within FAULT_LIMIT_S is a fault."""
+        now = monotonic() if now is None else now
+        for sn, (since, when, label, name, key, value) in list(self._faults.items()):
+            if force or now - since >= FAULT_LIMIT_S:
+                del self._faults[sn]
+                self._fault(_Unit("inverter", sn, name), label, key, value, when)
 
     # --- sampling --------------------------------------------------------------------------
     async def _tick(self, _now: datetime | None = None) -> None:
@@ -833,6 +884,8 @@ class WearLogger:
             self.sample(devices, dt, now)
         except Exception:  # noqa: BLE001 - the wear log must never disturb the integration
             _LOGGER.exception("Wear log sample failed")
+        if self._faults:
+            self._resolve_faults(now)
         if self.room_sensor and now >= self._room_next:
             self._room_next = now + 60
             self._sample_room()
@@ -866,9 +919,6 @@ class WearLogger:
             acc["s"] += dt
             acc["kwh_ac_in"] += hin * dt / 3.6e6
             acc["kwh_ac_out"] += hout * dt / 3.6e6
-            acc["kwh_bat_in"] += bin_ * dt / 3.6e6
-            acc["kwh_bat_out"] += bout * dt / 3.6e6
-            acc["bat_known"] = True
             if abs(power) < IDLE_W:
                 acc["s_asleep" if getattr(d, "asleep", False) else "s_idle"] += dt
             else:
@@ -890,10 +940,29 @@ class WearLogger:
             packs = [(str(psn), bat) for psn, bat in (getattr(d, "batteries", None) or {}).items() if bat is not None]
             share = (bout - bin_) / len(packs) if packs else 0
             min_soc = number(getattr(getattr(d, "minSoc", None), "asNumber", None))
+            pack_in = pack_out = 0.0
+            measured = bool(packs)
             for psn, bat in packs:
-                self._sample_pack(d, psn, bat, dt, now, charging, discharging, share, min_soc)
+                watts = self._sample_pack(d, psn, bat, dt, now, charging, discharging, share, min_soc)
+                if watts is None:
+                    measured = False
+                elif charging:
+                    pack_in += watts
+                elif discharging:
+                    pack_out += watts
+            if measured:
+                # 1.7.4: the battery side is what the packs measure (current x voltage). The inverter reports the same
+                # values for its battery as for AC (on 2 December kwh_bat_in = kwh_ac_in to the Wh): no losses visible
+                acc["kwh_bat_in"] += pack_in * dt / 3.6e6
+                acc["kwh_bat_out"] += pack_out * dt / 3.6e6
+                acc["bat_known"] = True
+            elif not packs:
+                acc["kwh_bat_in"] += bin_ * dt / 3.6e6
+                acc["kwh_bat_out"] += bout * dt / 3.6e6
+                acc["bat_known"] = True
 
-    def _sample_pack(self, d: Any, psn: str, bat: Any, dt: float, now: float, charging: bool, discharging: bool, share: float, min_soc: float | None) -> None:  # noqa: PLR0912, PLR0915
+    def _sample_pack(self, d: Any, psn: str, bat: Any, dt: float, now: float, charging: bool, discharging: bool, share: float, min_soc: float | None) -> float | None:  # noqa: PLR0912, PLR0915
+        """Sample one pack; returns its measured power (W, magnitude) or None when it reports no current and voltage."""
         acc = self.packs.get(psn)
         if acc is None:
             acc = self.packs[psn] = _new_pack()
@@ -943,9 +1012,11 @@ class WearLogger:
                 state.last_soc = soc
         if (soh := number(raw.get("soh"), 10)) is not None and 0 < soh <= 100:
             acc["soh"] = soh
-        if "heatState" in raw:
+        # 1.7.4: the SolarFlow reports heatState for the inverter, not per pack: then that value counts for its packs
+        heat = raw.get("heatState", self._raw.get(id(d), {}).get("heatState"))
+        if heat is not None:
             acc["heat_known"] = True
-            if str(raw["heatState"]) not in ("0", "False", "false"):
+            if str(heat) not in ("0", "False", "false"):
                 acc["s_heat"] += dt
         vmax, vmin = number(raw.get("maxVol"), 100), number(raw.get("minVol"), 100)
         if vmax and vmin and vmax >= vmin:
@@ -962,6 +1033,7 @@ class WearLogger:
             else:
                 state.rest_since = None
         self._capacity(d, psn, bat, state, soc, watts, amps, celsius, charging, discharging, measured, dt, now)
+        return watts if measured else None
 
     def _capacity(self, d: Any, psn: str, bat: Any, state: PackState, soc: float | None, watts: float, amps: float | None, celsius: float | None, charging: bool, discharging: bool, measured: bool, dt: float, now: float) -> None:  # noqa: PLR0913
         if soc is None:

@@ -740,13 +740,15 @@
           "time_fast": "Snel updateinterval (s)",
           "p1_stddev_min": "Minimale P1-verandering (W)",
           "power_start": "Minimaal vermogen om een apparaat te starten (W)",
+          "charge_start": "Minimaal overschot om laden te starten (W)",
           "power_tolerance": "Vermogenstolerantie apparaat (W)",
           "manual_interval": "Updateinterval in handmatige modus (s)",
           "peak_limit": "Piekbegrenzing (W, 0 = uit)",
           "jump_w": "Piekdetectie: P1-sprong die direct een cyclus start (W, 0 = uit)"
         },
         "data_description": {
-          "jump_w": "Als de import of export sinds de laatste regelcyclus zoveel is gegroeid (een waterkoker of kookplaat die aangaat, of uitgaat terwijl de batterijen ontladen), start de volgende cyclus meteen in plaats van na het snelle interval. Een last die opbouwt wordt gezien zodra er zoveel bij komt. De reactie van de batterijen telt nooit als sprong."
+          "jump_w": "Als de import of export sinds de laatste regelcyclus zoveel is gegroeid (een waterkoker of kookplaat die aangaat, of uitgaat terwijl de batterijen ontladen), start de volgende cyclus meteen in plaats van na het snelle interval. Een last die opbouwt wordt gezien zodra er zoveel bij komt. De reactie van de batterijen telt nooit als sprong.",
+          "charge_start": "Zolang er geen batterij laadt, start laden pas bij zoveel teruglevering. Een batterij die al laadt, blijft een kleiner overschot opnemen. Elke start kost een relaisschakeling en 9-13 s, en laden met 50-100 W heeft een laag rendement. 0 = starten bij het minimale vermogen van een apparaat."
         }
       },
       "slew": {

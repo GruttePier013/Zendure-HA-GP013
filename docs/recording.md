@@ -62,6 +62,7 @@
 | `dir_direct` | A running inverter with *Direction change: Direct* got the other direction: only the AC mode changes (`from`, `to`, `command`, `target`, `measured`) |
 | `bms_limit`, `bms_limit_end` | The battery (BMS) of a device gives at least 150 W (or 10 %) less than a command of 300 W or more for 30 s, for example a charge that tapers near full: the device gets a cap; the cap ends when the device gives the cap + 100 W for 10 s, or stops |
 | `target_change` | The P1 target changed |
+| `p1_spike_hold`, `p1_spike_end` | 1.7.4: the first P1 value of a jump in import waits for the next one; `result=gone` (a spike, ignored) or `load` (followed now) |
 
 **File sizes:** with three devices a day at 1 s is about 14 MB (about 5 MB without the control state). Earlier days are compressed (`.csv.gz`, about one fifth); the folder is kept below 200 MB, oldest first. When the format or number of devices changes during the day, recording continues in `p1_<date>_2.csv`.
 
