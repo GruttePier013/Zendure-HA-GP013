@@ -30,7 +30,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
@@ -209,6 +210,7 @@ class P1Recorder:
         self._data = _Batch(hass, record_path(hass, self.day), header(devices, detail))
         self._events = _Batch(hass, Path(hass.config.path(FOLDER, SUBFOLDER, f"events_{self.day.isoformat()}.csv")), EVENTS_HEADER)
         self._midnight_unsub: Callable[[], None] | None = None
+        self._stop_unsub: Callable[[], None] | None = None
 
     @property
     def path(self) -> Path:
@@ -226,6 +228,9 @@ class P1Recorder:
         midnight = dt_util.start_of_local_day() + timedelta(days=1)
         self._midnight_unsub = async_track_point_in_time(self._hass, self._midnight, midnight)
         events.set_writer(self.event)
+        # 1.7.4: Home Assistant does not unload the integration when it stops: write the lines of the last minute then
+        if (bus := getattr(self._hass, "bus", None)) is not None:
+            self._stop_unsub = bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._ha_stop)
         self._hass.async_create_task(self._prepare())
         _LOGGER.info("Recording P1 every second until midnight in %s (control state %s)", self.path, "on" if self.detail else "off")
 
@@ -275,7 +280,14 @@ class P1Recorder:
         await self._data.flush()
         await self._events.flush()
 
+    async def _ha_stop(self, _event: Event | None = None) -> None:
+        self._stop_unsub = None
+        await self.flush()
+
     async def stop(self) -> None:
+        if self._stop_unsub is not None:
+            self._stop_unsub()
+            self._stop_unsub = None
         if self._midnight_unsub is not None:
             self._midnight_unsub()
             self._midnight_unsub = None

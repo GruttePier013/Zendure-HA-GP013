@@ -31,6 +31,7 @@ CONF_TIMEZERO = "time_zero"
 CONF_TIMEFAST = "time_fast"
 CONF_P1_STDDEV_MIN = "p1_stddev_min"
 CONF_POWER_START = "power_start"
+CONF_CHARGE_START = "charge_start"  # 1.7.4: W of surplus before an idle battery starts charging (none charging yet)
 CONF_POWER_TOLERANCE = "power_tolerance"
 
 CONF_PEAK_LIMIT = "peak_limit"
@@ -103,6 +104,14 @@ class SmartMode:
     FLIP_CONFIRM = 0.8  # s: a change of direction (charge <-> discharge) needs a second P1 value at least this much later (1.7.2)
     FLIP_CONFIRM_MAX = 3.0  # s: after this a first request to change direction is forgotten
     FLIP_MIN_W = 100  # W: only a direction that is measured with at least this much waits for confirmation
+    # 1.7.4: discharge -> charge waits longer: a discharger that overshoots after a load switched off exports for 4-6 s
+    # (its report and ramp lag); during the wait the dischargers ramp down to 0 W, no charger is started yet
+    FLIP_CONFIRM_CHARGE = 5.0  # s
+    FLIP_CONFIRM_CHARGE_MAX = 8.0  # s
+    SUN_LOW_CHARGE_DELAY = 60  # s: charge delay when no more sun is expected today (an export then is rarely solar)
+    SPIKE_MAX_GAP = 2.5  # s: the spike hold only works with P1 values at least this often (HomeWizard every second)
+    RESIDUAL_STALE = 60.0  # s: a standby device that delivers nothing keeps a command this long at most (1.7.4)
+    NEAR_FULL_ROOM = 5  # SoC points below socSet: such a device is started for charging only after the others (1.7.4)
     FOREIGN_TOLERANCE = 25  # W: a reported limit that differs more from what was sent is a write of someone else
     FOREIGN_GRACE = 5.0  # s after our own command in which a different report is not counted (report lag)
     FOREIGN_COUNT = 5  # foreign writes ...
@@ -137,6 +146,7 @@ class SmartMode:
     HEMSOFF_TIMEOUT = 60  # Seconds before HEMS state is set to OFF if no updates are received
 
     POWER_START = 50  # Minimum Power (W) for starting a device
+    CHARGE_START = 150  # W: surplus before charging starts while no battery charges (CONF_CHARGE_START, 1.7.4)
     FILL_LEVEL = 85  # % of its limit a device carries before another device is started (2400 W: above ~2040 W)
     FILL_HYSTERESIS = 5  # % points below the fill level before a surplus charging device is released
     CROSSFLOW_WARN = 15  # seconds with one device charging and another discharging before a warning is logged
@@ -148,6 +158,10 @@ class SmartMode:
     RESERVE_KEEP = 85  # % below which the cloud reserve is kept out of charging again (hysteresis)
     CONSOLIDATE_DELAY = 30  # seconds the load must stay low before a surplus charging device is released
     POWER_TOLERANCE = 15  # Device-level power tolerance (W) before updating (1.6.9: 15, was 5; see CHANGES)
+    # 1.7.4: a running device gets a small change (same direction) at most once per SMALL_STEP_INTERVAL; the P1 noise
+    # of an oven or hob (+/-50-100 W every few s) gave 300+ commands an hour that did not improve the result
+    SMALL_STEP_W = 100  # W
+    SMALL_STEP_INTERVAL = 5.0  # s
     # 1.6.9: the BMS of a device limits its power below the command (a charge that tapers near full, a cold battery)
     BMS_MIN_W = 300  # W: only a command of at least this much is checked
     BMS_GAP_W = 150  # W: the measured power is this much (or BMS_GAP_PCT % of the command) below the command ...
@@ -202,6 +216,7 @@ CONTROL_DEFAULTS = {
     CONF_TIMEFAST: 2.2,
     CONF_P1_STDDEV_MIN: 15,
     CONF_POWER_START: 50,
+    CONF_CHARGE_START: 150,
     CONF_POWER_TOLERANCE: 15,
     CONF_SLEEP_AFTER: 10,
 }

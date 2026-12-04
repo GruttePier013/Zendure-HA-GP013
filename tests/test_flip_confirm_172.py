@@ -43,9 +43,13 @@ def test_a_real_load_changes_direction_one_second_later() -> None:
 
 
 def test_an_export_spike_while_discharging_waits_too() -> None:
+    """1.7.4: discharge -> charge waits FLIP_CONFIRM_CHARGE s (the overshoot of a discharger lasts 4-6 s)."""
     m = _manager(discharging=900)
     assert m._flip_guard(-800, -300, T0) is True
-    assert m._flip_guard(-820, -320, T0 + timedelta(seconds=1)) is False
+    assert m._flip_guard(-820, -320, T0 + timedelta(seconds=1)) is True
+    m.discharge[0].homeOutput.asInt = 0  # it ramped down during the wait: the request stays
+    assert m._flip_guard(-820, -320, T0 + timedelta(seconds=3)) is True
+    assert m._flip_guard(-820, -320, T0 + timedelta(seconds=SmartMode.FLIP_CONFIRM_CHARGE)) is False
 
 
 def test_no_wait_when_the_current_direction_delivers_nothing() -> None:
