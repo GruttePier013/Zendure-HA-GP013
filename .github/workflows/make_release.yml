@@ -16,6 +16,11 @@ on:
 permissions:
   contents: write
 
+# one release at a time: a second click waits instead of racing for the same tag
+concurrency:
+  group: make-release
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Make release
