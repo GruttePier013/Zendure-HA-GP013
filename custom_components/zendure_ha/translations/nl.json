@@ -114,6 +114,9 @@
       },
       "p1_target_clouds": {
         "name": "P1-doel (wolken)"
+      },
+      "price_threshold": {
+        "name": "Prijsdrempel"
       }
     },
     "sensor": {
@@ -518,6 +521,22 @@
       },
       "volt_wakeup": {
         "name": "Wekspanning"
+      },
+      "price_gate_state": {
+        "name": "Prijsdrempel toestand",
+        "state": {
+          "off": "Uit",
+          "normal": "Slim (prijs op of boven drempel)",
+          "below": "Onder de drempel",
+          "fallback": "Terugval (laatste drempel)",
+          "no_data": "Geen prijs of drempel"
+        }
+      },
+      "price_gate_threshold": {
+        "name": "Prijsdrempel actief"
+      },
+      "price_gate_price": {
+        "name": "Prijsdrempel: huidige prijs"
       }
     },
     "select": {
@@ -651,6 +670,15 @@
           "via_zero": "Via 0 W (stop, pauze, start)",
           "direct": "Direct (alleen AC-mode)"
         }
+      },
+      "price_gate": {
+        "name": "Prijsdrempel: eronder",
+        "state": {
+          "off": "Uit (altijd slim)",
+          "charge": "Slim alleen laden",
+          "store_solar": "Zon opslaan",
+          "standby": "Stand-by (uit)"
+        }
       }
     },
     "switch": {
@@ -686,7 +714,7 @@
     "step": {
       "init": {
         "title": "Zendure HA-GP013-instellingen",
-        "description": "P1-sensor: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nVermogensregeling (normaal / snel): {control}\nRichtingwissel (wachttijd, minimale looptijd): {slew}\nMeerdere omvormers: {lifetime}\nZonvoorspelling: {solar}\nVaste apparaatadressen: {addresses}\nMQTT-logging: {logging}, simulatie: {simulation}\nSlijtagelog: {wear}\n\nKies de instellingen die je wilt wijzigen.",
+        "description": "P1-sensor: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nVermogensregeling (normaal / snel): {control}\nRichtingwissel (wachttijd, minimale looptijd): {slew}\nMeerdere omvormers: {lifetime}\nZonvoorspelling: {solar}\nPrijsdrempel: {price_gate}\nVaste apparaatadressen: {addresses}\nMQTT-logging: {logging}, simulatie: {simulation}\nSlijtagelog: {wear}\n\nKies de instellingen die je wilt wijzigen.",
         "menu_options": {
           "connection": "Account / token",
           "mqtt": "MQTT & Wi-Fi",
@@ -695,6 +723,7 @@
           "slew": "Richtingwissel-bescherming",
           "lifetime": "Meerdere omvormers (spreiden & rollen)",
           "solar": "Zonvoorspelling",
+          "price_gate": "Prijsdrempel",
           "device_ips": "Apparaatadressen",
           "diagnostics": "Logging, simulatie en testdata",
           "finish": "Opslaan en sluiten"
@@ -803,6 +832,18 @@
         "description": "Optioneel: een sensor met de zonvoorspelling van vandaag, bijvoorbeeld sensor.solcast_pv_forecast_forecast_today (de uren vanaf nu worden opgeteld) of sensor.solcast_pv_forecast_forecast_remaining_today. Daarmee slaan de batterijen op dagen dat ze niet vol raken elke Wh op: de exportmarge bij wisselende wolken en een negatief P1-doel worden dan niet gebruikt. Als er vandaag (bijna) geen zon meer verwacht wordt, staat de omvormer met de laadrol klaar om te ontladen in plaats van te wachten op laden. Leeg laten om uit te zetten.",
         "data": {
           "solar_forecast": "Sensor zonvoorspelling (kWh vandaag)"
+        }
+      },
+      "price_gate": {
+        "title": "Prijsdrempel (slim alleen bij hogere prijzen)",
+        "description": "Optioneel. In Slim afstemmen dekken de accu's het huis alleen als de importprijs op of boven een drempel ligt; daaronder draait de manager de modus uit de select \"Prijsdrempel: eronder\" (alleen laden, zon opslaan of stand-by). Kies \"uit\" in die select om dit niet te gebruiken.\n\nPrijs-entiteit: de actuele importprijs (EUR/kWh; ct/kWh wordt omgerekend). Drempel-entiteit: optioneel, elke sensor, input_number of number (bijvoorbeeld gezet door een automatisering of een voorspellingsintegratie), met een optioneel attribuut; leeg = de number-entiteit \"Prijsdrempel\". Zonder prijs of drempel draait de gekozen modus. Wordt de drempel-entiteit onbeschikbaar, dan geldt de laatste waarde nog gedurende de terugvaltijd.",
+        "data": {
+          "gate_price_entity": "Actuele importprijs",
+          "gate_threshold_entity": "Drempel-entiteit (optioneel)",
+          "gate_threshold_attribute": "Attribuut van de drempel-entiteit (optioneel)",
+          "gate_hysteresis": "Hysterese rond de drempel",
+          "gate_min_hold": "Minimale tijd in één toestand",
+          "gate_fallback": "Laatste drempel maximaal gebruiken"
         }
       }
     },
