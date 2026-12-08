@@ -158,3 +158,46 @@ class ZendureRestoreNumber(ZendureNumber, RestoreEntity):
                     await self._onwrite(self, self._attr_native_value)
                 else:
                     self._onwrite(self, self._attr_native_value)
+
+
+class ZendureRestoreFloat(ZendureNumber, RestoreEntity):
+    """A number entity with decimals and restore (1.7.5, the price threshold in EUR/kWh)."""
+
+    def __init__(
+        self,
+        device: EntityDevice,
+        uniqueid: str,
+        onwrite: Callable | None,
+        uom: str | None,
+        minimum: float,
+        maximum: float,
+        step: float,
+        default: float,
+    ) -> None:
+        # the default before super().__init__(), see ZendureRestoreNumber
+        self._attr_native_value = self._default = default
+        super().__init__(device, uniqueid, onwrite, None, uom, None, maximum, minimum, NumberMode.BOX, 1, True)  # type: ignore[arg-type]
+        self._attr_native_step = step
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        state = await self.async_get_last_state()
+        try:
+            self._attr_native_value = float(state.state) if state is not None else self._default
+        except (TypeError, ValueError):
+            self._attr_native_value = self._default
+        await self._notify()
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = min(max(float(value), self.device_min), self.device_max)
+        if self.hass and self.hass.loop.is_running():
+            self.schedule_update_ha_state()
+        await self._notify()
+
+    async def _notify(self) -> None:
+        if self._onwrite is None:
+            return
+        if asyncio.iscoroutinefunction(self._onwrite):
+            await self._onwrite(self, self._attr_native_value)
+        else:
+            self._onwrite(self, self._attr_native_value)

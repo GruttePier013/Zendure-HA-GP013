@@ -42,6 +42,12 @@ from .const import (
     CONF_P1_TOKEN,
     CONF_P1METER,
     CONF_PEAK_LIMIT,
+    CONF_GATE_ATTR,
+    CONF_GATE_FALLBACK,
+    CONF_GATE_HOLD,
+    CONF_GATE_HYST,
+    CONF_GATE_PRICE,
+    CONF_GATE_THRESHOLD,
     CONF_POWER_START,
     CONF_CHARGE_START,
     CONF_POWER_TOLERANCE,
@@ -196,7 +202,7 @@ class ZendureOptionsFlowHandler(OptionsFlow):
     that need a new connection (token, MQTT) trigger one reload when the menu is finished.
     """
 
-    MENU = ["connection", "mqtt", "p1_meter", "power_control", "slew", "lifetime", "solar", "device_ips", "diagnostics", "finish"]
+    MENU = ["connection", "mqtt", "p1_meter", "power_control", "slew", "lifetime", "solar", "price_gate", "device_ips", "diagnostics", "finish"]
 
     def __init__(self) -> None:
         """Initialize."""
@@ -288,6 +294,7 @@ class ZendureOptionsFlowHandler(OptionsFlow):
                 + (f", {w('ready')} {data.get(CONF_READY_HOURS)}" if data.get(CONF_READY_HOURS) else "")
             ),
             "solar": self._solar_summary(),
+            "price_gate": self._gate_summary(),
             "addresses": str(len(data.get(CONF_DEVICE_IPS) or {})),
             "logging": onoff(data.get(CONF_MQTTLOG, False)),
             "simulation": onoff(data.get(CONF_SIM, False)) + self._record_summary(),
@@ -579,6 +586,51 @@ class ZendureOptionsFlowHandler(OptionsFlow):
         schema = vol.Schema({vol.Optional(CONF_SOLAR_FORECAST): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))})
         current = {CONF_SOLAR_FORECAST: self._setting(CONF_SOLAR_FORECAST, "")} if self._setting(CONF_SOLAR_FORECAST, "") else {}
         return self.async_show_form(step_id="solar", data_schema=self.add_suggested_values_to_schema(schema, current))
+
+    # ----------------------------------------------------------------------------------------
+    # price gate (1.7.5): smart mode only at or above a price threshold
+    # ----------------------------------------------------------------------------------------
+    def _gate_summary(self) -> str:
+        price = self._setting(CONF_GATE_PRICE, "") or ""
+        if not price:
+            return "-"
+        threshold = self._setting(CONF_GATE_THRESHOLD, "") or "number"
+        attr = self._setting(CONF_GATE_ATTR, "") or ""
+        return f"{price} / {threshold}" + (f" [{attr}]" if attr else "")
+
+    async def async_step_price_gate(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The price entity, the optional threshold entity and the hysteresis, hold time and fall back of the price gate."""
+        from .pricegate import GATE_DEFAULTS
+
+        if user_input is not None:
+            # emptied selectors are not sent: store "" so that they switch off
+            self._store({
+                CONF_GATE_PRICE: user_input.get(CONF_GATE_PRICE) or "",
+                CONF_GATE_THRESHOLD: user_input.get(CONF_GATE_THRESHOLD) or "",
+                CONF_GATE_ATTR: str(user_input.get(CONF_GATE_ATTR) or "").strip(),
+                CONF_GATE_HYST: float(user_input.get(CONF_GATE_HYST, GATE_DEFAULTS["hysteresis"])),
+                CONF_GATE_HOLD: float(user_input.get(CONF_GATE_HOLD, GATE_DEFAULTS["min_hold"])),
+                CONF_GATE_FALLBACK: float(user_input.get(CONF_GATE_FALLBACK, GATE_DEFAULTS["fallback"])),
+            })  # fmt: skip
+            return await self.async_step_init()
+        domains = ["sensor", "input_number", "number"]
+        schema = vol.Schema({
+            vol.Optional(CONF_GATE_PRICE): selector.EntitySelector(selector.EntitySelectorConfig(domain=domains)),
+            vol.Optional(CONF_GATE_THRESHOLD): selector.EntitySelector(selector.EntitySelectorConfig(domain=domains)),
+            vol.Optional(CONF_GATE_ATTR): selector.TextSelector(),
+            vol.Required(CONF_GATE_HYST): self._number(0, 0.1, 0.001, "€/kWh"),
+            vol.Required(CONF_GATE_HOLD): self._number(0, 120, 1, "min"),
+            vol.Required(CONF_GATE_FALLBACK): self._number(0, 1440, 5, "min"),
+        })  # fmt: skip
+        current: dict[str, Any] = {
+            CONF_GATE_HYST: self._setting(CONF_GATE_HYST, GATE_DEFAULTS["hysteresis"]),
+            CONF_GATE_HOLD: self._setting(CONF_GATE_HOLD, GATE_DEFAULTS["min_hold"]),
+            CONF_GATE_FALLBACK: self._setting(CONF_GATE_FALLBACK, GATE_DEFAULTS["fallback"]),
+        }
+        for key in (CONF_GATE_PRICE, CONF_GATE_THRESHOLD, CONF_GATE_ATTR):
+            if self._setting(key, ""):
+                current[key] = self._setting(key, "")
+        return self.async_show_form(step_id="price_gate", data_schema=self.add_suggested_values_to_schema(schema, current))
 
     async def async_step_device_ips(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}

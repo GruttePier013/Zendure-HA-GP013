@@ -42,6 +42,13 @@ CONF_EXPORT_BIAS = "export_bias"
 CONF_SOLAR_FORECAST = "solar_forecast"  # sensor with the solar forecast of today (Solcast); "" = none
 CONF_JUMP = "jump_w"  # W: a P1 jump of at least this much since the last cycle starts a cycle at once; 0 = off
 CONF_FLASH_SAFE = "flash_safe_state"
+# price gate (1.7.5): smart mode only at or above a price threshold, see pricegate.py
+CONF_GATE_PRICE = "gate_price_entity"  # entity with the current import price (EUR/kWh or ct/kWh)
+CONF_GATE_THRESHOLD = "gate_threshold_entity"  # optional entity with the threshold; "" = the number entity "Price threshold"
+CONF_GATE_ATTR = "gate_threshold_attribute"  # optional attribute of that entity
+CONF_GATE_HYST = "gate_hysteresis"  # EUR/kWh
+CONF_GATE_HOLD = "gate_min_hold"  # minutes
+CONF_GATE_FALLBACK = "gate_fallback"  # minutes
 CONF_READY_HOURS = "ready_hours"  # e.g. "7-9,12-13,17-19": the discharger is kept awake only then; "" = always
 CONF_SLEEP_AFTER = "sleep_after"  # minutes at 0 W before an idle inverter may sleep (smartMode 0); 0 = off
 CONF_MIN_RUN = "min_run"

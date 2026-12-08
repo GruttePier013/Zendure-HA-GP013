@@ -6,6 +6,15 @@ Zendure HA-GP013 started from [Zendure-HA](https://github.com/Zendure/Zendure-HA
 
 Effects in brackets come from the simulation (`scripts/compare_smart_mode.py`, three SolarFlow 2400 AC+ with measured ramp, latency and losses), not from measurements in a house.
 
+## [1.7.5] - 2026-12-08
+
+### Added
+- **Price threshold** (optional, off by default): with *Smart matching* chosen, the batteries cover the house only when the import price is at or above a threshold (EUR/kWh); below it the manager runs a cheaper mode: *Smart charge only* (solar surplus still charges, the house runs on the grid), *Store solar* or *Standby*. Discharging at a price below what the stored energy cost (charge price / efficiency + wear) loses money; the threshold keeps the energy for the expensive hours.
+  - Select **Price threshold: below** (off / charge / store_solar / standby) and number **Price threshold** (€/kWh, settable by an automation).
+  - *Configure → Price threshold*: price entity (EUR/kWh or ct/kWh), optional threshold entity (any sensor / input_number / number, optional attribute) that overrules the number, hysteresis (0.005 €/kWh), minimum time in one state (15 min) and fall back (the last threshold for 90 min when the source is unavailable).
+  - Without a price or threshold the chosen mode runs. Only *Smart matching* is gated; the operation select keeps showing what you chose.
+  - Diagnostic sensors **Price threshold state**, **Price threshold active**, **Price threshold: current price**; events `price_gate` and `mode_change` (with `source=price_gate`).
+
 ## [1.7.4] - 2026-12-04
 
 From the wear log of 29 November - 4 December and the recordings of 28 November, 2 December (from 16:09) and 3 December (from 21:39), 1.7.3.

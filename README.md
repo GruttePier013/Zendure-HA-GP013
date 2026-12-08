@@ -175,6 +175,30 @@ Earlier versions: [CHANGES.md](CHANGES.md).
 | 🌥️ | **Changing clouds mode control** | Auto · On · Off | **Auto**: the manager detects changing clouds itself. **On** / **Off**: you decide, and the manager does not switch it until you choose *Auto* again. |
 | ☁️ | **P1 target (clouds)** | 0 … −500 W, default −100 | The export the control aims at while charging in the changing clouds mode, so a passing cloud costs a little export instead of import. At most the recent sun surplus; 0 on a day the batteries will not be full (solar forecast). |
 
+| 💶 | **Price threshold: below** | Off · Smart charge only · Store solar · Standby | 1.7.5, optional. With *Smart matching* chosen, the batteries cover the house only when the import price is at or above the threshold; below it this mode runs. *Off* = always smart. Set the price entity in *Configure → Price threshold*. |
+| 🎚️ | **Price threshold** | −1 … 2 €/kWh, default 0.30 | The threshold, set by hand or by an automation (`number.set_value`). Ignored when a threshold entity is set in the options. |
+
+### Price threshold (1.7.5)
+
+Discharging a battery only pays when the price you avoid is higher than what the energy cost to store
+(charge price / charge efficiency + wear, divided by the discharge efficiency). The price threshold
+lets the manager keep its energy for the expensive hours: at or above the threshold *Smart matching*
+runs as usual; below it the mode of **Price threshold: below** runs, for example *Smart charge only*
+(solar surplus still charges, the house runs on the grid).
+
+The integration does not decide what the threshold should be. It reads:
+
+- **Price entity** (required): the current import price, EUR/kWh (ct/kWh is converted).
+- **Threshold**: the number entity *Price threshold*, or any sensor / `input_number` / `number`
+  (optionally an attribute of it), e.g. from an automation, a template or a forecast integration.
+
+Hysteresis (default 0.005 €/kWh) and a minimum time in one state (default 15 min) stop it from
+toggling around the threshold. Without a price or threshold the chosen mode runs; when the threshold
+entity becomes unavailable, its last value is used for up to 90 minutes. Only *Smart matching* is
+gated; manual and the other modes are never changed. Diagnostic sensors: **Price threshold state**
+(`off` / `normal` / `below` / `fallback` / `no_data`), **Price threshold active** and
+**Price threshold: current price**. Each switch is logged as a `price_gate` and `mode_change` event.
+
 The binary sensor 🌥️ **Changing clouds mode** (diagnostic) shows whether the mode is on now, with the
 attributes `source` (`auto` / `user`) and `detected` (what the detection says, also while you overrule it).
 
@@ -248,6 +272,7 @@ flowchart LR
 | Menu | What it sets |
 |---|---|
 | ☀️ Solar forecast | Optional sensor with today's forecast (e.g. Solcast). On a day the batteries will not be full, no export on purpose; with no more sun, the charger is made ready to discharge. |
+| 💶 Price threshold | The price entity, an optional threshold entity (and attribute), hysteresis, minimum time and fall back of the price threshold (see above) |
 | 📟 P1 meter | The P1 sensor, and optionally the IP address of a HomeWizard P1 meter that is read every second |
 | 📡 Account and MQTT | Zendure app token; cloud or local MQTT broker |
 | 🏷️ Device addresses | A fixed IP address per zenSDK inverter |

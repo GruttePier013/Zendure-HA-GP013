@@ -114,6 +114,9 @@
       },
       "p1_target_clouds": {
         "name": "Cel P1 (chmury)"
+      },
+      "price_threshold": {
+        "name": "Price threshold"
       }
     },
     "sensor": {
@@ -518,6 +521,22 @@
       },
       "volt_wakeup": {
         "name": "Napięcie wybudzenia"
+      },
+      "price_gate_state": {
+        "name": "Price threshold state",
+        "state": {
+          "off": "Off",
+          "normal": "Smart (price at or above threshold)",
+          "below": "Below threshold",
+          "fallback": "Fall back (last threshold)",
+          "no_data": "No price or threshold"
+        }
+      },
+      "price_gate_threshold": {
+        "name": "Price threshold active"
+      },
+      "price_gate_price": {
+        "name": "Price threshold: current price"
       }
     },
     "select": {
@@ -651,6 +670,15 @@
           "via_zero": "Przez 0 W (stop, pauza, start)",
           "direct": "Bezpośrednio (tylko tryb AC)"
         }
+      },
+      "price_gate": {
+        "name": "Price threshold: below",
+        "state": {
+          "off": "Off (always smart)",
+          "charge": "Smart charge only",
+          "store_solar": "Store solar",
+          "standby": "Standby (off)"
+        }
       }
     },
     "switch": {
@@ -686,7 +714,7 @@
     "step": {
       "init": {
         "title": "Ustawienia Zendure HA-GP013",
-        "description": "Czujnik P1: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nRegulacja mocy (normalna / szybka): {control}\nZmiana kierunku (opóźnienie, minimalny czas pracy): {slew}\nWiele falowników: {lifetime}\nPrognoza słoneczna: {solar}\nStałe adresy urządzeń: {addresses}\nLogowanie MQTT: {logging}, symulacja: {simulation}\nDziennik zużycia: {wear}\n\nWybierz ustawienia, które chcesz zmienić.",
+        "description": "Czujnik P1: {p1meter}\nToken: {token}\nMQTT: {mqtt}\nRegulacja mocy (normalna / szybka): {control}\nZmiana kierunku (opóźnienie, minimalny czas pracy): {slew}\nWiele falowników: {lifetime}\nPrognoza słoneczna: {solar}\nPrice threshold: {price_gate}\nStałe adresy urządzeń: {addresses}\nLogowanie MQTT: {logging}, symulacja: {simulation}\nDziennik zużycia: {wear}\n\nWybierz ustawienia, które chcesz zmienić.",
         "menu_options": {
           "connection": "Konto / token",
           "mqtt": "MQTT i Wi-Fi",
@@ -695,6 +723,7 @@
           "slew": "Ochrona przy zmianie kierunku",
           "lifetime": "Wiele falowników (rozkład i role)",
           "solar": "Prognoza słoneczna",
+          "price_gate": "Price threshold",
           "device_ips": "Adresy urządzeń",
           "diagnostics": "Logowanie, symulacja i dane testowe",
           "finish": "Zapisz i zamknij"
@@ -803,6 +832,18 @@
         "description": "Opcjonalnie: czujnik z prognozą produkcji PV na dziś, np. sensor.solcast_pv_forecast_forecast_today (godziny od teraz są sumowane) lub sensor.solcast_pv_forecast_forecast_remaining_today. W dni, w które baterie się nie zapełnią, magazynują wtedy każdą Wh: margines oddawania przy zmiennym zachmurzeniu i ujemny cel P1 nie są używane. Gdy dziś nie oczekuje się już (prawie) słońca, falownik z rolą ładowania jest gotowy do rozładowania zamiast czekać na ładowanie. Pozostaw puste, aby wyłączyć.",
         "data": {
           "solar_forecast": "Czujnik prognozy słonecznej (kWh dziś)"
+        }
+      },
+      "price_gate": {
+        "title": "Price threshold (smart only at higher prices)",
+        "description": "Optional. In Smart Matching the batteries cover the house only when the import price is at or above a threshold; below it the manager runs the mode chosen in the select \"Price threshold: below\" (charge only, store solar or standby). Choose the select \"off\" to not use it.\n\nPrice entity: the current import price (EUR/kWh; ct/kWh is converted). Threshold entity: optional, any sensor, input_number or number (e.g. set by an automation or a forecast integration), with an optional attribute; when empty, the number entity \"Price threshold\" is used. Without a price or threshold the chosen mode runs. When the threshold entity becomes unavailable, its last value is used for the fall back time.",
+        "data": {
+          "gate_price_entity": "Current import price",
+          "gate_threshold_entity": "Threshold entity (optional)",
+          "gate_threshold_attribute": "Attribute of the threshold entity (optional)",
+          "gate_hysteresis": "Hysteresis around the threshold",
+          "gate_min_hold": "Minimum time in one state",
+          "gate_fallback": "Use the last threshold for at most"
         }
       }
     },

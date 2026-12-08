@@ -33,6 +33,12 @@ from .const import (
     CONF_CHARGE_START,
     CONF_DEVICE_IPS,
     CONF_FLASH_SAFE,
+    CONF_GATE_ATTR,
+    CONF_GATE_FALLBACK,
+    CONF_GATE_HOLD,
+    CONF_GATE_HYST,
+    CONF_GATE_PRICE,
+    CONF_GATE_THRESHOLD,
     CONF_READY_HOURS,
     CONF_SLEEP_AFTER,
     CONF_FLIP_DELAY,
@@ -73,7 +79,8 @@ from .discovery import SEARCH_INTERVAL, ZendureDiscovery, search_subnet
 from .dispatch import DEFAULT_ROLE_MARGIN, ROLE_GUARD, P1Tracker, RoleSelector, Volatility, in_hours, parse_hours, peak_setpoint
 from .entity import EntityDevice, quiet
 from .fusegroup import FuseGroup
-from .number import ZendureRestoreNumber
+from .pricegate import GATE_DEFAULTS, GATE_OPTIONS, STATE_OFF, PriceGate, to_eur_per_kwh
+from .number import ZendureRestoreFloat, ZendureRestoreNumber
 from .select import ZendureRestoreSelect, ZendureSelect
 from .sensor import ZendureSensor
 from .simlog import SimulationLog
@@ -166,6 +173,11 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
     cycle_total: int = 0
     export_bias: int = 100
     cloud_reserve: str | None = None  # the device kept out of charging in cloud mode
+    user_operation: ManagerMode = ManagerMode.OFF  # 1.7.5: the mode chosen in the select (the price gate may run another one)
+    gate: PriceGate | None = None
+    gate_price_entity: str = ""
+    gate_threshold_entity: str = ""
+    gate_threshold_attr: str = ""
 
     def __init__(self, hass: HomeAssistant, entry: ZendureConfigEntry) -> None:
         """Initialize Zendure Manager."""
@@ -244,6 +256,13 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
             ),
         )
         self.operationstate = ZendureSensor(self, "operation_state")
+        # 1.7.5 price gate: smart mode at or above the threshold, the below mode under it (pricegate.py)
+        self.gate = PriceGate()
+        self.priceGate = ZendureRestoreSelect(self, "price_gate", GATE_OPTIONS, self.update_price_gate, 0)
+        self.priceThreshold = ZendureRestoreFloat(self, "price_threshold", self.update_price_gate, "€/kWh", -1.0, 2.0, 0.001, 0.30)
+        self.priceGateState = ZendureSensor(self, "price_gate_state", state=STATE_OFF)
+        self.priceGateThreshold = ZendureSensor(self, "price_gate_threshold", None, "€/kWh", None, "measurement", 4)
+        self.priceGatePrice = ZendureSensor(self, "price_gate_price", None, "€/kWh", None, "measurement", 4)
         self.manualpower = ZendureRestoreNumber(self, "manual_power", self.update_manualpower, None, "W", "power", 12000, -12000, NumberMode.BOX, True)
         # P1 target (W): 0 = zero at the meter; < 0 a band of a little export, > 0 of a little import (see p1_band)
         self.p1Target = ZendureRestoreNumber(self, "p1_target", self.update_p1_target, None, "W", "power", TARGET_MAX, -TARGET_MAX, NumberMode.BOX, True)
@@ -444,10 +463,65 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                 self.fuseGroups.append(fg)
 
     async def update_operation(self, entity: ZendureSelect, _operation: Any) -> None:
-        operation = ManagerMode(entity.value)
-        _LOGGER.info("Update operation: %s from: %s", operation, self.operation)
+        """The mode chosen in the select; the price gate may run a cheaper one below the threshold."""
+        self.user_operation = ManagerMode(entity.value)
+        await self._set_operation(self._gated_operation(), "select")
+
+    def _gated_operation(self) -> ManagerMode:
+        """The mode to run: the chosen one, or the below mode of the price gate when smart is chosen and the price is low."""
+        user = getattr(self, "user_operation", ManagerMode.OFF)
+        gate = getattr(self, "gate", None)
+        select = getattr(self, "priceGate", None)
+        below = GATE_OPTIONS.get(select.value if select is not None else 0, "off")
+        if user != ManagerMode.MATCHING or gate is None or below == "off" or not gate.below:
+            return user
+        return {"charge": ManagerMode.MATCHING_CHARGE, "store_solar": ManagerMode.STORE_SOLAR, "standby": ManagerMode.OFF}[below]
+
+    async def update_price_gate(self, _entity: Any, _value: Any) -> None:
+        """The below mode or the threshold changed: evaluate at once."""
+        await self.evaluate_price_gate()
+
+    def _read_price(self, entity_id: str, attribute: str = "") -> float | None:
+        if not entity_id or getattr(self, "hass", None) is None:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return None
+        if attribute:
+            return to_eur_per_kwh(state.attributes.get(attribute), state.attributes.get("unit_of_measurement"))
+        if state.state in ("unknown", "unavailable", ""):
+            return None
+        return to_eur_per_kwh(state.state, state.attributes.get("unit_of_measurement"))
+
+    async def evaluate_price_gate(self) -> None:
+        """Compare the price with the threshold and switch between the chosen mode and the below mode (every 10 s)."""
+        gate, select = getattr(self, "gate", None), getattr(self, "priceGate", None)
+        if gate is None or select is None or getattr(self, "priceGatePrice", None) is None:
+            return  # still being set up (a restored entity calls back before the others exist)
+        if GATE_OPTIONS.get(select.value, "off") == "off":
+            gate.below, gate.state, gate.since = False, STATE_OFF, None
+        else:
+            price = self._read_price(self.gate_price_entity)
+            if self.gate_threshold_entity:
+                threshold = self._read_price(self.gate_threshold_entity, self.gate_threshold_attr)
+            else:
+                threshold = float(self.priceThreshold.asNumber)
+            was = gate.below
+            gate.evaluate(price, threshold, monotonic())
+            self.priceGatePrice.update_value(round(price, 4) if price is not None else None)
+            self.priceGateThreshold.update_value(round(gate.threshold, 4) if gate.threshold is not None else None)
+            if gate.below != was:
+                events.emit("price_gate", "", below=gate.below, price=price, threshold=gate.threshold)
+        state = gate.state if getattr(self, "user_operation", ManagerMode.OFF) == ManagerMode.MATCHING else STATE_OFF
+        self.priceGateState.update_value(state)
+        target = self._gated_operation()
+        if target != getattr(self, "operation", None):
+            await self._set_operation(target, "price_gate")
+
+    async def _set_operation(self, operation: ManagerMode, source: str = "select") -> None:
+        _LOGGER.info("Update operation: %s from: %s (%s)", operation, getattr(self, "operation", None), source)
         if getattr(self, "operation", None) != operation:
-            events.emit("mode_change", "", **{"from": MODE_NAMES.get(getattr(self, "operation", None), "-"), "to": MODE_NAMES[operation]})
+            events.emit("mode_change", "", **{"from": MODE_NAMES.get(getattr(self, "operation", None), "-"), "to": MODE_NAMES[operation], "source": source})
 
         previous = getattr(self, "operation", None)
         self.operation = operation
@@ -1081,6 +1155,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         self._update_p1_rate()
         self._update_solar()
         self._check_foreign_issue()
+        await self.evaluate_price_gate()
         if self.operation not in (ManagerMode.MATCHING, ManagerMode.MATCHING_CHARGE, ManagerMode.MATCHING_DISCHARGE, ManagerMode.STORE_SOLAR):
             return
         if self.p1_time is None:
@@ -1372,6 +1447,13 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         self.fill_level = min(100, max(20, int(data.get(CONF_FILL_LEVEL, CONTROL_DEFAULTS[CONF_FILL_LEVEL]))))
         SmartMode.JUMP_W = max(0, int(data.get(CONF_JUMP, CONTROL_DEFAULTS[CONF_JUMP])))
         self.solar_sensor = str(data.get(CONF_SOLAR_FORECAST) or "")
+        self.gate_price_entity = str(data.get(CONF_GATE_PRICE) or "")
+        self.gate_threshold_entity = str(data.get(CONF_GATE_THRESHOLD) or "")
+        self.gate_threshold_attr = str(data.get(CONF_GATE_ATTR) or "").strip()
+        if getattr(self, "gate", None) is not None:
+            self.gate.hysteresis = max(0.0, float(data.get(CONF_GATE_HYST, GATE_DEFAULTS["hysteresis"])))
+            self.gate.min_hold_s = max(0.0, float(data.get(CONF_GATE_HOLD, GATE_DEFAULTS["min_hold"]))) * 60
+            self.gate.fallback_s = max(0.0, float(data.get(CONF_GATE_FALLBACK, GATE_DEFAULTS["fallback"]))) * 60
         if not self.solar_sensor:
             self.solar_remaining, self.solar_fills, self.sun_low = None, None, False
         self.sleep_after = max(0.0, float(data.get(CONF_SLEEP_AFTER, CONTROL_DEFAULTS[CONF_SLEEP_AFTER]))) * 60
