@@ -34,7 +34,7 @@ from .binary_sensor import ZendureBinarySensor
 from .button import ZendureButton
 from .const import DOMAIN, DeviceState, Flash, Http, SmartMode
 from . import events
-from .entity import POWER_DEADBAND, EntityDevice, EntityZendure, quiet
+from .entity import POWER_DEADBAND, EntityDevice, EntityZendure, info_get, quiet
 from .number import ZendureNumber
 from .select import ZendureRestoreSelect, ZendureSelect
 from .sensor import ZendureRestoreSensor, ZendureSensor
@@ -100,7 +100,6 @@ class ZendureBattery(EntityDevice):
         parent_is_sf4000 = type(parent).__name__.startswith("SolarFlow4000")
         name, model, self.kWh = ZendureBattery.get_battery_type(sn, pack_type, parent_is_sf4000)
         super().__init__(hass, sn, name, model, "", sn, parent.sn)
-        self.attr_device_info["serial_number"] = sn
         self.deltaVoltage = ZendureSensor(self, "deltaVoltage", None, "V", "voltage", "measurement", 3)
 
     def entityUpdate(self, key: Any, value: Any) -> bool:
@@ -596,7 +595,7 @@ class ZendureDevice(EntityDevice):
 
     @property
     def bleMac(self) -> str | None:
-        if (conn := self.attr_device_info.get("connections", None)) is not None:
+        if (conn := info_get(self.attr_device_info, "connections")) is not None:
             for connection_type, mac_address in conn:
                 if connection_type == "bluetooth":
                     return mac_address

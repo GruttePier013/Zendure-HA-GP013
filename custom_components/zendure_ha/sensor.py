@@ -16,7 +16,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 from homeassistant.util.dt import parse_datetime
 
-from .entity import EntityAdder, EntityDevice, EntityZendure
+from .entity import EntityAdder, EntityDevice, EntityZendure, info_get
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -206,7 +206,7 @@ class ZendureCalcSensor(ZendureSensor):
         if (
             self._attr_translation_key in {"soft_version", "master_soft_version", "master_firmware_version"}
             and self.device_info is not None
-            and self.device_info.get("sw_version") != version
+            and info_get(self.device_info, "sw_version") != version
         ):
             self.device.updateVersion(version)
 

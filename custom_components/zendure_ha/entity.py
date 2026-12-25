@@ -88,6 +88,20 @@ def quiet(*entities: Any) -> None:
         entity._attr_entity_registry_enabled_default = False  # noqa: SLF001
 
 
+def info_set(info: DeviceInfo, field: str, value: Any) -> None:
+    """Set a field of a DeviceInfo: a dict up to Home Assistant 2026.10, a dataclass from 2026.11."""
+    if isinstance(info, dict):
+        info[field] = value
+    else:
+        setattr(info, field, value)
+
+
+def info_get(info: DeviceInfo, field: str, default: Any = None) -> Any:
+    """Read a field of a DeviceInfo; a field that is not set gives the default (not `Undefined`)."""
+    values = info if isinstance(info, dict) else info.as_dict()
+    return values.get(field, default)
+
+
 def get_registry_device(hass: HomeAssistant, identifier: str) -> DeviceEntry | None:
     """Look up a Zendure device in the device registry by its identifier.
 
@@ -327,9 +341,9 @@ class EntityDevice:
             serial_number=sn,
         )
         if parent is None:
-            self.attr_device_info["hw_version"] = deviceId
+            info_set(self.attr_device_info, "hw_version", deviceId)
         if di := get_registry_device(self.hass, sn):
-            self.attr_device_info["connections"] = di.connections
+            info_set(self.attr_device_info, "connections", di.connections)
             self.check_entities(di, snakecase(self.name.lower()))
 
         if parent is not None:
@@ -337,9 +351,9 @@ class EntityDevice:
                 # via_device is deprecated, the registry id of the parent device is required.
                 # If the parent is not registered yet, the link is skipped and set on a later start.
                 if (parent_device := get_registry_device(self.hass, parent)) is not None:
-                    self.attr_device_info["via_device_id"] = parent_device.id
+                    info_set(self.attr_device_info, "via_device_id", parent_device.id)
             else:
-                self.attr_device_info["via_device"] = (DOMAIN, parent)
+                info_set(self.attr_device_info, "via_device", (DOMAIN, parent))
 
     def check_entities(self, di: DeviceEntry, name: str) -> None:
         # Get all entities for this device and group them by translation_key if they match the current device and platform
@@ -474,7 +488,7 @@ class EntityDevice:
         return
 
     def updateVersion(self, version: str) -> None:
-        _LOGGER.info("Updating %s software version from %s to %s", self.name, self.attr_device_info.get("sw_version"), version)
+        _LOGGER.info("Updating %s software version from %s to %s", self.name, info_get(self.attr_device_info, "sw_version"), version)
         identifier = self.sn or self.name
         if (device_entry := get_registry_device(self.hass, identifier)) is not None:
             dr.async_get(self.hass).async_update_device(device_entry.id, sw_version=version)

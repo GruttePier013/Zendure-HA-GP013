@@ -71,7 +71,7 @@ from .p1record import P1Recorder
 from .wear import WearLogger
 from .discovery import SEARCH_INTERVAL, ZendureDiscovery, search_subnet
 from .dispatch import DEFAULT_ROLE_MARGIN, ROLE_GUARD, P1Tracker, RoleSelector, Volatility, in_hours, parse_hours, peak_setpoint
-from .entity import EntityDevice, quiet
+from .entity import EntityDevice, info_set, quiet
 from .fusegroup import FuseGroup
 from .number import ZendureRestoreNumber
 from .select import ZendureRestoreSelect, ZendureSelect
@@ -231,7 +231,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
         if integration is None:
             _LOGGER.error("Integration not found for domain: %s", DOMAIN)
             return
-        self.attr_device_info["sw_version"] = integration.manifest.get("version", "unknown")
+        info_set(self.attr_device_info, "sw_version", integration.manifest.get("version", "unknown"))
         self.simlog = SimulationLog(self.hass)
 
         self.operationmode = (
@@ -605,7 +605,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                     sn = d.decode("utf8")[:-1]
                     if device.snNumber.endswith(sn):
                         _LOGGER.info("Found Zendure Bluetooth device: %s", si)
-                        device.attr_device_info["connections"] = {("bluetooth", str(si.address))}
+                        info_set(device.attr_device_info, "connections", {("bluetooth", str(si.address))})
                         return True
                 except Exception:  # noqa: S112
                     continue

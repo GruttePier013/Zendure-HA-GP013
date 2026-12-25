@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from . import events
 from .const import CONF_APPTOKEN, CONF_MQTTPSW, CONF_MQTTUSER, CONF_WIFIPSW, CONF_WIFISSID
+from .entity import info_get
 from .manager import ZendureConfigEntry
 
 TO_REDACT = {CONF_APPTOKEN, "p1_homewizard_token", CONF_MQTTPSW, CONF_MQTTUSER, CONF_WIFIPSW, CONF_WIFISSID, "sn", "snNumber", "serial_number", "deviceKey", "device_id", "ip", "ipAddress", "password", "username", "clientId"}
@@ -19,7 +20,7 @@ TO_REDACT = {CONF_APPTOKEN, "p1_homewizard_token", CONF_MQTTPSW, CONF_MQTTUSER, 
 def _device(device: Any) -> dict[str, Any]:
     return {
         "name": device.name,
-        "model": device.attr_device_info.get("model"),
+        "model": info_get(device.attr_device_info, "model"),
         "online": device.online,
         "state": device.state.name,
         "connection": device.connection.current_option,

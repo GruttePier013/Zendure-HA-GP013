@@ -6,6 +6,11 @@ Zendure HA-GP013 started from [Zendure-HA](https://github.com/Zendure/Zendure-HA
 
 Effects in brackets come from the simulation (`scripts/compare_smart_mode.py`, three SolarFlow 2400 AC+ with measured ramp, latency and losses), not from measurements in a house.
 
+## [Unreleased]
+
+### Fixed
+- **Warnings about `DeviceInfo` at every restart, and an integration that stops working in Home Assistant 2027.12.** Since Home Assistant 2026.11 `DeviceInfo` is a dataclass; reading and writing it as a dict (`info["x"]`, `info.get("x")`) gives a warning ("Detected that custom integration 'zendure_ha' ...") and is removed in 2027.12. All uses now go through `info_set` / `info_get` in `entity.py`, which work with both kinds, so Home Assistant 2026.10 and older keep working. Entities, unique ids and device names do not change.
+
 ## [1.7.4] - 2026-12-04
 
 From the wear log of 29 November - 4 December and the recordings of 28 November, 2 December (from 16:09) and 3 December (from 21:39), 1.7.3.
